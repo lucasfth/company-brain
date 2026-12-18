@@ -1,0 +1,5 @@
+/company-brain
+/dist/
+.env
+*.test
+/.tools/
