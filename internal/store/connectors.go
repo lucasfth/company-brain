@@ -53,7 +53,7 @@ func (s *Store) ClaimConnectorSync(ctx context.Context, tenant int64, name strin
 // only reports; running the sync is the caller's job.
 func (s *Store) ConnectorDue(ctx context.Context, name string, now time.Time) ([]int64, error) {
 	key := "connector_" + name + "_hours"
-	rows, err := s.DB.Query(ctx, `SELECT tenant_id FROM tenants ORDER BY id`)
+	rows, err := s.DB.Query(ctx, `SELECT id FROM tenants ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
