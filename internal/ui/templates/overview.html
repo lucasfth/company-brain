@@ -1,0 +1,39 @@
+{{define "overview"}}
+{{template "head" .}}
+{{template "nav" .}}
+<h1>Overview</h1>
+<section class="card">
+<h2>Counts</h2>
+<table class="counts">
+<tr><th scope="row">Users</th><td>{{.Overview.Users}}</td></tr>
+<tr><th scope="row">Groups</th><td>{{.Overview.Groups}}</td></tr>
+<tr><th scope="row">Folders</th><td>{{.Overview.Folders}}</td></tr>
+<tr><th scope="row">Documents</th><td>{{.Overview.Docs}}</td></tr>
+<tr><th scope="row">Open proposals</th><td>{{.Overview.OpenProposals}}</td></tr>
+</table>
+</section>
+<section class="card">
+<h2>Dreamer</h2>
+{{if .Overview.LastDreamDay}}
+<p>Last report: <strong>{{.Overview.LastDreamDay}}</strong> — <code>{{.Overview.LastDreamPath}}</code></p>
+{{else}}
+<p class="hint">No Dreamer report yet.</p>
+{{end}}
+</section>
+<section class="card">
+<h2>Recent activity</h2>
+{{if .Overview.Recent}}
+<table class="audit">
+<thead><tr><th>When</th><th>Who</th><th>Action</th><th>Path</th></tr></thead>
+<tbody>
+{{range .Overview.Recent}}
+<tr><td>{{.At.Format "2006-01-02 15:04"}}</td><td>{{.Who}}</td><td>{{.Action}}</td><td>{{.Path}}</td></tr>
+{{end}}
+</tbody>
+</table>
+{{else}}
+<p class="hint">No activity yet.</p>
+{{end}}
+</section>
+{{template "foot" .}}
+{{end}}

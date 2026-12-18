@@ -1,0 +1,45 @@
+{{define "proposal_view"}}
+{{template "head" .}}
+{{template "nav" .}}
+<h1>Proposal {{.View.Proposal.ID}}: {{.View.Proposal.Path}}</h1>
+<p>Proposed by {{.View.Proposal.Proposer}} on {{.View.Proposal.CreatedAt.Format "2006-01-02 15:04"}}
+against revision {{.View.Proposal.BaseRev}}.</p>
+{{if .View.Proposal.Reason}}<p>Reason: {{.View.Proposal.Reason}}</p>{{end}}
+{{if not .View.Found}}
+<p class="error">The document no longer exists (or is not readable); no diff available.</p>
+{{else}}
+<section class="card">
+<h2>Diff vs current</h2>
+<table class="diff">
+<thead><tr><th class="diff-h">Current</th><th class="diff-h">Proposed</th></tr></thead>
+<tbody>
+{{range $i, $row := .DiffRows}}
+<tr{{if $row.Changed}} class="diff-changed"{{end}}>
+<td><pre>{{$row.Left}}</pre></td>
+<td><pre>{{$row.Right}}</pre></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</section>
+{{end}}
+<section class="card">
+<h2>Proposed content</h2>
+<pre class="diff-block">{{.View.Proposal.Content}}</pre>
+</section>
+<section class="card">
+<h2>Decide</h2>
+<form method="post" action="/admin/proposals">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="proposal_id" value="{{.View.Proposal.ID}}">
+<p><label for="decide-note">Decision note (optional)</label>
+<input id="decide-note" name="note" maxlength="500"></p>
+<p>
+<button type="submit" name="action" value="accept">Accept</button>
+<button type="submit" name="action" value="reject">Reject</button>
+</p>
+</form>
+<p><a href="/admin/proposals">Back to list</a></p>
+</section>
+{{template "foot" .}}
+{{end}}

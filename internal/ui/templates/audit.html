@@ -1,0 +1,41 @@
+{{define "audit"}}
+{{template "head" .}}
+{{template "nav" .}}
+<h1>Audit</h1>
+<section class="card">
+<form method="post" action="/admin/audit" class="filters">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="action" value="filter">
+<p><label for="audit-who">Principal</label>
+<input id="audit-who" name="who" value="{{.AuditWho}}" placeholder="e.g. alice"></p>
+<p><label for="audit-action">Action contains</label>
+<input id="audit-action" name="action_filter" value="{{.AuditAction}}" placeholder="e.g. write"></p>
+<p><button type="submit">Filter</button></p>
+</form>
+</section>
+<p>{{.Audit.Total}} events{{if gt .Audit.Pages 1}} — page {{.Audit.Page}} of {{.Audit.Pages}}{{end}}</p>
+<table class="people">
+<thead><tr><th>When</th><th>Principal</th><th>Action</th><th>Path</th></tr></thead>
+<tbody>
+{{range .Audit.Events}}
+<tr>
+<td>{{.At.Format "2006-01-02 15:04:05"}}</td>
+<td>{{if .Who}}{{.Who}}{{else}}—{{end}}</td>
+<td>{{.Action}}</td>
+<td>{{if .Path}}{{.Path}}{{else}}—{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+{{if gt .Audit.Pages 1}}
+<nav aria-label="Audit pages" class="pager">
+{{if gt .Audit.Page 1}}
+<a href="/admin/audit?page={{sub .Audit.Page 1}}&who={{.AuditWho | urlquery}}&action_filter={{.AuditAction | urlquery}}">&laquo; Previous</a>
+{{end}}
+{{if lt .Audit.Page .Audit.Pages}}
+<a href="/admin/audit?page={{add .Audit.Page 1}}&who={{.AuditWho | urlquery}}&action_filter={{.AuditAction | urlquery}}">Next &raquo;</a>
+{{end}}
+</nav>
+{{end}}
+{{template "foot" .}}
+{{end}}

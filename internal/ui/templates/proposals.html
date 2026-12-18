@@ -1,0 +1,53 @@
+{{define "proposals"}}
+{{template "head" .}}
+{{template "nav" .}}
+<h1>Proposals</h1>
+{{if .Err}}<p class="error" role="alert">{{.Err}}</p>{{end}}
+{{if .Proposals}}
+<table class="people">
+<thead><tr><th>ID</th><th>Path</th><th>Proposer</th><th>Created</th><th>Reason</th><th></th></tr></thead>
+<tbody>
+{{range .Proposals}}
+<tr>
+<td>{{.ID}}</td>
+<td><a href="/admin/proposals?view={{.ID}}">{{.Path}}</a></td>
+<td>{{.Proposer}}</td>
+<td>{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+<td>{{if .Reason}}{{.Reason}}{{else}}—{{end}}</td>
+<td>
+{{if .CanDecide}}
+<form class="inline" method="post" action="/admin/proposals">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="accept">
+<input type="hidden" name="proposal_id" value="{{.ID}}">
+<button type="submit">Accept</button>
+</form>
+<form class="inline" method="post" action="/admin/proposals">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="reject">
+<input type="hidden" name="proposal_id" value="{{.ID}}">
+<label class="sr-only" for="note-{{.ID}}">Decision note</label>
+<input id="note-{{.ID}}" name="note" placeholder="note" maxlength="500">
+<button type="submit">Reject</button>
+</form>
+{{else if .CanWithdraw}}
+<form class="inline" method="post" action="/admin/proposals">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="reject">
+<input type="hidden" name="proposal_id" value="{{.ID}}">
+<label class="sr-only" for="note-{{.ID}}">Withdrawal note</label>
+<input id="note-{{.ID}}" name="note" placeholder="note" maxlength="500">
+<button type="submit">Withdraw</button>
+</form>
+{{else}}
+<span class="hint">View only — no write access on this path.</span>
+{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+{{else}}
+<p>No open proposals.</p>
+{{end}}
+{{template "foot" .}}
+{{end}}

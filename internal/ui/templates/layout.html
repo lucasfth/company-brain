@@ -1,0 +1,42 @@
+{{define "head"}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} — company-brain admin</title>
+<link rel="stylesheet" href="/admin/static/style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="/admin/">company-brain</a>
+{{if .ID}}<span class="who">{{.ID.Name}}</span>{{end}}
+</header>
+<main>
+{{end}}
+
+{{define "nav"}}
+<nav aria-label="Sections">
+<a href="/admin/"{{if eq .Title "Overview"}} aria-current="page"{{end}}>Overview</a>
+<a href="/admin/users"{{if eq .Title "Users & groups"}} aria-current="page"{{end}}>Users &amp; groups</a>
+<a href="/admin/folders"{{if eq .Title "Folders"}} aria-current="page"{{end}}>Folders</a>
+<a href="/admin/tokens"{{if eq .Title "Tokens"}} aria-current="page"{{end}}>Tokens</a>
+<a href="/admin/proposals"{{if eq .Title "Proposals"}} aria-current="page"{{end}}>Proposals</a>
+<a href="/admin/settings"{{if eq .Title "Settings"}} aria-current="page"{{end}}>Settings</a>
+<a href="/admin/audit"{{if eq .Title "Audit"}} aria-current="page"{{end}}>Audit</a>
+</nav>
+{{end}}
+
+{{define "foot"}}
+</main>
+<footer>
+{{if .ID}}
+<form class="signout" method="post" action="/admin/logout">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button type="submit">Sign out</button>
+</form>
+{{end}}
+</footer>
+</body>
+</html>
+{{end}}

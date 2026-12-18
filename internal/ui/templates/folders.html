@@ -1,0 +1,85 @@
+{{define "folders"}}
+{{template "head" .}}
+{{template "nav" .}}
+<h1>Folders</h1>
+{{if .Err}}<p class="error" role="alert">{{.Err}}</p>{{end}}
+<section class="card">
+<h2>Tree</h2>
+<ul class="tree">
+{{range .Folders}}
+{{$f := .}}
+<li>
+<details{{if eq $f.Path "company/"}} open{{end}}>
+<summary><code>{{$f.Path}}</code>{{if $f.Sealed}} <span class="badge">sealed</span>{{end}}</summary>
+{{if $f.Description}}<p class="hint">{{$f.Description}}</p>{{end}}
+<form method="post" action="/admin/folders">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="folder">
+<input type="hidden" name="path" value="{{$f.Path}}">
+<p><label for="desc-{{$f.Path}}">Description</label>
+<input id="desc-{{$f.Path}}" name="description" value="{{$f.Description}}"></p>
+<p><label for="seal-{{$f.Path}}"><input type="checkbox" id="seal-{{$f.Path}}" name="sealed"{{if $f.Sealed}} checked{{end}}> Sealed (stops grant inheritance)</label></p>
+<p><button type="submit">Save folder</button></p>
+</form>
+{{range $.Grants}}
+{{if eq .Prefix $f.Path}}
+<form class="inline" method="post" action="/admin/folders">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="grant">
+<input type="hidden" name="folder" value="{{$f.Path}}">
+<input type="hidden" name="subject" value="{{.Subject}}">
+<label for="lvl-{{$f.Path}}-{{.Subject}}">{{.Subject}}</label>
+<select id="lvl-{{$f.Path}}-{{.Subject}}" name="level">
+<option value="none"{{if eq .Level 0}} selected{{end}}>none (remove)</option>
+<option value="read"{{if eq .Level 1}} selected{{end}}>read</option>
+<option value="propose"{{if eq .Level 2}} selected{{end}}>propose</option>
+<option value="write"{{if eq .Level 3}} selected{{end}}>write</option>
+</select>
+<button type="submit">Set</button>
+</form>
+{{end}}
+{{end}}
+</li>
+{{end}}
+</ul>
+</section>
+<section class="card">
+<h2>Add grant</h2>
+<form method="post" action="/admin/folders">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="action" value="grant">
+<p><label for="g-folder">Folder</label>
+<select id="g-folder" name="folder">
+{{range .Folders}}<option value="{{.Path}}">{{.Path}}</option>{{end}}
+<option value="">(new folder below)</option>
+</select></p>
+<p><label for="g-folder-new">New folder path</label>
+<input id="g-folder-new" name="new_folder" placeholder="company/hr/"></p>
+<p><label for="g-subject">Subject</label>
+<select id="g-subject" name="subject">
+{{range .Users}}<option value="{{.Name}}">{{.Name}} ({{.Kind}})</option>{{end}}
+</select></p>
+<p><label for="g-level">Level</label>
+<select id="g-level" name="level">
+<option value="read">read</option>
+<option value="propose">propose</option>
+<option value="write">write</option>
+</select></p>
+<p><button type="submit">Add grant</button></p>
+</form>
+</section>
+<section class="card">
+<h2>New folder</h2>
+<form method="post" action="/admin/folders">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="action" value="folder">
+<p><label for="n-path">Path</label>
+<input id="n-path" name="path" placeholder="company/hr/" required></p>
+<p><label for="n-desc">Description</label>
+<input id="n-desc" name="description"></p>
+<p><label for="n-seal"><input type="checkbox" id="n-seal" name="sealed"> Sealed</label></p>
+<p><button type="submit">Create folder</button></p>
+</form>
+</section>
+{{template "foot" .}}
+{{end}}

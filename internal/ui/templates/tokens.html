@@ -1,0 +1,64 @@
+{{define "tokens"}}
+{{template "head" .}}
+{{template "nav" .}}
+<h1>Tokens</h1>
+{{if .Err}}<p class="error" role="alert">{{.Err}}</p>{{end}}
+{{if .NewToken}}
+<section class="card token-once" role="status">
+<h2>New token — copy it now</h2>
+<p>This token is shown <strong>once</strong>. It cannot be seen again.</p>
+<p><code class="token-value">{{.NewToken}}</code></p>
+{{if .NewTokenExp}}<p>Expires {{.NewTokenExp}}.</p>{{end}}
+</section>
+{{end}}
+<section class="card">
+<h2>Issue a token</h2>
+<form method="post" action="/admin/tokens">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="action" value="create">
+<p><label for="tok-user">User</label>
+<select id="tok-user" name="user" required>
+{{range .UserNames}}<option value="{{.}}">{{.}}</option>{{end}}
+</select></p>
+<p><label for="tok-label">Label</label>
+<input id="tok-label" name="label" required maxlength="200" placeholder="e.g. laptop"></p>
+<p><label for="tok-level">Max level</label>
+<select id="tok-level" name="level">
+<option value="read">read</option>
+<option value="propose">propose</option>
+<option value="write">write</option>
+</select></p>
+<p><label for="tok-days">Days (blank = tenant default)</label>
+<input id="tok-days" name="days" type="number" min="1" inputmode="numeric"></p>
+<p><button type="submit">Create token</button></p>
+</form>
+</section>
+<section class="card">
+<h2>Existing tokens</h2>
+<table class="people">
+<thead><tr><th>User</th><th>Label</th><th>Max level</th><th>Created</th><th>Expires</th><th>Last used</th><th>Status</th><th></th></tr></thead>
+<tbody>
+{{range .Tokens}}
+<tr>
+<td>{{.User}}</td>
+<td>{{.Label}}</td>
+<td>{{.MaxLevel}}</td>
+<td>{{.CreatedAt.Format "2006-01-02"}}</td>
+<td>{{.ExpiresAt.Format "2006-01-02"}}</td>
+<td>{{if .LastUsedAt}}{{.LastUsedAt.Format "2006-01-02"}}{{else}}never{{end}}</td>
+<td>{{.Status}}</td>
+<td>{{if eq .Status "active"}}
+<form class="inline" method="post" action="/admin/tokens">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="revoke">
+<input type="hidden" name="token_id" value="{{.ID}}">
+<button type="submit">Revoke</button>
+</form>
+{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</section>
+{{template "foot" .}}
+{{end}}

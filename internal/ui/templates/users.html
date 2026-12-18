@@ -1,0 +1,62 @@
+{{define "users"}}
+{{template "head" .}}
+{{template "nav" .}}
+<h1>Users &amp; groups</h1>
+{{if .Err}}<p class="error" role="alert">{{.Err}}</p>{{end}}
+<section class="card">
+<h2>Users</h2>
+<table class="people">
+<thead><tr><th>Name</th><th>Admin</th><th>Groups</th></tr></thead>
+<tbody>
+{{range .Users}}
+<tr><td>{{.Name}}</td><td>{{if .Admin}}yes{{else}}no{{end}}</td><td>{{if .InGroups}}{{join .InGroups ", "}}{{else}}—{{end}}</td></tr>
+{{end}}
+</tbody>
+</table>
+</section>
+<section class="card">
+<h2>Create</h2>
+<form method="post" action="/admin/users">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="action" value="create">
+<p><label for="new-kind">Kind</label>
+<select id="new-kind" name="kind">
+<option value="user">user</option>
+<option value="group">group</option>
+</select></p>
+<p><label for="new-name">Name</label>
+<input id="new-name" name="name" required></p>
+<p><label for="new-admin">Admin</label>
+<input type="checkbox" id="new-admin" name="admin"></p>
+<p><button type="submit">Create</button></p>
+</form>
+</section>
+{{range $g := .Groups}}
+<section class="card">
+<h2>Group: {{$g.Name}}</h2>
+<ul class="members">
+{{range $g.Members}}<li>{{.}}</li>{{end}}
+</ul>
+<form method="post" action="/admin/users">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="add">
+<input type="hidden" name="group" value="{{$g.Name}}">
+<p><label for="add-{{$g.Name}}">Add user to {{$g.Name}}</label>
+<select id="add-{{$g.Name}}" name="member">
+{{range $.Users}}<option value="{{.Name}}">{{.Name}}</option>{{end}}
+</select>
+<button type="submit">Add</button></p>
+</form>
+{{range $g.Members}}
+<form class="inline" method="post" action="/admin/users">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="remove">
+<input type="hidden" name="group" value="{{$g.Name}}">
+<input type="hidden" name="member" value="{{.}}">
+<button type="submit">Remove {{.}}</button>
+</form>
+{{end}}
+</section>
+{{end}}
+{{template "foot" .}}
+{{end}}

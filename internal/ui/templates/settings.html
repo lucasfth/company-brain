@@ -1,0 +1,42 @@
+{{define "settings"}}
+{{template "head" .}}
+{{template "nav" .}}
+<h1>Settings</h1>
+{{if .Err}}<p class="error" role="alert">{{.Err}}</p>{{end}}
+<section class="card">
+<h2>Numeric settings</h2>
+<table class="people">
+<thead><tr><th>Key</th><th>Value</th><th></th></tr></thead>
+<tbody>
+{{range .Settings}}{{if not .IsString}}
+<tr>
+<td><label for="set-{{.Key}}">{{.Key}}</label></td>
+<td><input id="set-{{.Key}}" name="value" type="number" value="{{.Value}}" required form="set-form-{{.Key}}"></td>
+<td>
+<form id="set-form-{{.Key}}" method="post" action="/admin/settings">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="setting">
+<input type="hidden" name="key" value="{{.Key}}">
+<button type="submit">Save</button>
+</form>
+</td>
+</tr>
+{{end}}{{end}}
+</tbody>
+</table>
+<p class="hint">Keys: archive_after_days, audit_retention_days, audit_retention_bytes (0 = no cap), token_default_days, dream_enabled, dream_hour (UTC), dream_promote.</p>
+</section>
+{{range .Settings}}{{if .IsString}}
+<section class="card">
+<h2>Company prompt</h2>
+<form method="post" action="/admin/settings">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="company_prompt">
+<p><label for="company-prompt">Describe the company so the Dreamer can tell which personal notes are worth sharing (max 8000 bytes).</label></p>
+<textarea id="company-prompt" name="company_prompt" rows="8" cols="80" maxlength="8000">{{.Value}}</textarea>
+<p><button type="submit">Save prompt</button></p>
+</form>
+</section>
+{{end}}{{end}}
+{{template "foot" .}}
+{{end}}
