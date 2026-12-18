@@ -1,0 +1,41 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "company-brain.fullname" . }}
+  labels:
+    {{- include "company-brain.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "company-brain.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    {{- if or .Values.networkPolicy.allowedNamespaces.podSelector .Values.networkPolicy.allowedNamespaces.namespaceSelector }}
+    - from:
+        {{- with .Values.networkPolicy.allowedNamespaces }}
+        {{- if .namespaceSelector }}
+        namespaceSelector:
+          {{- toYaml .namespaceSelector | nindent 10 }}
+        {{- end }}
+        {{- if .podSelector }}
+        podSelector:
+          {{- toYaml .podSelector | nindent 10 }}
+        {{- end }}
+        {{- end }}
+    {{- else }}
+    # No allowedNamespaces configured: allow all sources in the mesh.
+    # Tighten this with namespaceSelector/podSelector labels.
+    - {}
+    {{- end }}
+  egress:
+    {{- if .Values.networkPolicy.egress.rules }}
+    {{- toYaml .Values.networkPolicy.egress.rules | nindent 4 }}
+    {{- else }}
+    # No egress rules configured: allow all destinations.
+    # Tighten this to your PostgreSQL, LLM and embeddings endpoints.
+    - {}
+    {{- end }}
+{{- end }}

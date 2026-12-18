@@ -1,0 +1,37 @@
+{{ $fullname := include "company-brain.fullname" . }}
+Thank you for installing {{ .Chart.Name }}!
+
+The server will be reachable on port {{ .Values.service.port }} inside the
+cluster (Service "{{ $fullname }}").
+
+1. Configure the database.
+   PostgreSQL with pgvector is external by default. The default
+   database.url is empty, so set it (or an existing Secret via
+   database.existingSecret) before installing. Any reachable
+   PostgreSQL 15+ with the pgvector extension works, for example a
+   CloudNativePG cluster or a managed Postgres with pgvector.
+
+2. Provide LLM and embeddings credentials.
+   Set secret.llm.apiKey / secret.embeddings.apiKey, or reference an
+   existing Secret, before the first start. Without them the server
+   will not be able to answer or index.
+
+3. Check the rollout:
+
+  kubectl rollout status deployment/{{ $fullname }} -n {{ .Release.Namespace }}
+
+Scaling: several replicas are safe. The Dreamer takes a per-company
+advisory lock, so each company's nightly run happens on one replica at
+a time; other replicas serve requests. Enable autoscaling or raise
+replicaCount if you need more throughput.
+
+{{- if .Values.ingress.enabled }}
+
+Ingress is enabled: the server will be reachable at
+{{- range .Values.ingress.hosts }}
+{{- $host := .host }}
+{{- range .paths }}
+  {{- if $.Values.ingress.tls }}https{{- else }}http{{- end }}://{{ $host }}{{ .path }}
+{{- end }}
+{{- end }}
+{{- end }}

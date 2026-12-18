@@ -1,0 +1,138 @@
+# Default values for company-brain.
+image:
+  repository: ghcr.io/lucasfth/company-brain
+  tag: ""            # defaults to .Chart.appVersion
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+replicaCount: 1
+
+# Postgres is external by default. Point database.url at any reachable
+# PostgreSQL with pgvector (CloudNativePG, RDS, Azure Database for
+# PostgreSQL, self-hosted). Leave existingSecret to use a pre-created
+# secret; the chart will then create one from the plain values below only
+# when existingSecret is empty.
+database:
+  # Either give the DSN directly here (stored in the chart-managed secret)
+  # or leave empty and use existingSecret.
+  url: ""
+  # Name of an existing secret that holds the keys below. When set,
+  # database.url and the plain keys are ignored for rendering.
+  existingSecret: ""
+  existingSecretKey: DATABASE_URL
+
+# Extra env vars merged into the Deployment (secrets included).
+extraEnv: []
+#  - name: OIDC_CLIENT_ID
+#    value: ""
+#  - name: OIDC_CLIENT_SECRET
+#    valueFrom:
+#      secretKeyRef:
+#        name: company-brain-oidc
+#        key: client-secret
+
+# Keys the chart renders into its own secret when secret.create is true.
+secret:
+  create: true
+  annotations: {}
+  # LLM provider (OpenAI-compatible). Leave url empty for the built-in default.
+  llm:
+    url: ""
+    model: ""
+    apiKey: ""
+  # Embeddings provider (OpenAI-compatible).
+  embeddings:
+    url: ""
+    model: ""
+    apiKey: ""
+  # Optional OIDC client credentials, passed straight through to the app.
+  oidc: {}
+  #  clientId: ""
+  #  clientSecret: ""
+  # Backup / restore credentials, if the deployment needs them.
+  backup: {}
+  #  s3AccessKeyId: ""
+  #  s3SecretAccessKey: ""
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: company-brain.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: company-brain-tls
+  #    hosts:
+  #      - company-brain.example.com
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: ""
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+  # maxUnavailable: 1
+
+networkPolicy:
+  enabled: false
+  # Ingress sources. Empty selectors mean allow-all (no restriction);
+  # set namespaceSelector/podSelector labels to restrict who may reach
+  # the server.
+  allowedNamespaces:
+    podSelector: {}
+    namespaceSelector: {}
+  egress:
+    # Explicit egress rules (to: [...] with optional ports). Empty = allow
+    # all; tighten to your PostgreSQL, LLM and embeddings endpoints.
+    rules: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Run as nonroot (the distroless base image already does).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault

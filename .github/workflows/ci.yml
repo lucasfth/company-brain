@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: vet, test, build, lint
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: cb
+          POSTGRES_PASSWORD: cb
+          POSTGRES_DB: cb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cb"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      CB_TEST_DATABASE_URL: postgres://cb:cb@localhost:5432/cb?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test (unit + integration)
+        run: go test -count=1 -p 1 -race ./...
+
+      - name: build static binary (CGO disabled)
+        run: CGO_ENABLED=0 go build -trimpath -o company-brain ./cmd/company-brain
+
+      - name: install helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v4.3.3
+
+      - name: helm lint
+        run: |
+          helm lint deploy/helm/company-brain
+          helm template company-brain deploy/helm/company-brain >/dev/null

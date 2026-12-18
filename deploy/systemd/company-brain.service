@@ -1,0 +1,25 @@
+[Unit]
+Description=company-brain MCP knowledge server
+Documentation=https://github.com/lucasfth/company-brain
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=companybrain
+Group=companybrain
+EnvironmentFile=/etc/company-brain/env
+ExecStart=/usr/local/bin/company-brain serve
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/company-brain
+PrivateTmp=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

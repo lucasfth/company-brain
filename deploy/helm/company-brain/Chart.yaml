@@ -1,0 +1,17 @@
+apiVersion: v2
+name: company-brain
+description: Helm chart for Company Brain, the team knowledge MCP server
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - mcp
+  - knowledge-base
+  - search
+home: https://github.com/lucasfth/company-brain
+sources:
+  - https://github.com/lucasfth/company-brain
+maintainers:
+  - name: lucasfth
+annotations:
+  licenses.apache.org/license: Apache-2.0
