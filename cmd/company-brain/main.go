@@ -106,6 +106,82 @@ func openStore(ctx context.Context) (*store.Store, error) {
 	return st, nil
 }
 
+// openStoreServe opens the store for the serve command. Unlike openStore it
+// tolerates PostgreSQL being unreachable at boot: the pool is created lazily
+// and connectivity, migrations and vector setup are retried in the background
+// until the database is available. The server therefore starts listening (and
+// can answer health and MCP-handshake checks) before PostgreSQL is up, which
+// is what container platforms such as Glama require of a build test. An
+// invalid configuration - no DATABASE_URL, a malformed URL, or EMBED_URL
+// without EMBED_MODEL/EMBED_DIM - is still fatal.
+func openStoreServe(ctx context.Context, logger *slog.Logger) (*store.Store, error) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		return nil, fmt.Errorf("DATABASE_URL is not set")
+	}
+	st, err := store.OpenLazy(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	if c := chatFromEnv("LLM_"); c != nil {
+		chain := llm.Fallback{c}
+		if f := chatFromEnv("LLM_FALLBACK_"); f != nil {
+			chain = append(chain, f)
+		}
+		st.SetChat(chain)
+	}
+	var (
+		embedder *embed.Client
+		dim      int
+	)
+	if u := os.Getenv("EMBED_URL"); u != "" {
+		dim, _ = strconv.Atoi(os.Getenv("EMBED_DIM"))
+		send, _ := strconv.Atoi(os.Getenv("EMBED_SEND_DIMENSIONS"))
+		embedder = &embed.Client{
+			URL: u, Model: os.Getenv("EMBED_MODEL"), APIKey: os.Getenv("EMBED_API_KEY"),
+			Header: os.Getenv("EMBED_HEADER"), Dimensions: send,
+			QueryPrefix: os.Getenv("EMBED_QUERY_PREFIX"), DocPrefix: os.Getenv("EMBED_DOC_PREFIX"),
+		}
+		if embedder.Model == "" || dim == 0 {
+			st.Close()
+			return nil, fmt.Errorf("EMBED_URL needs EMBED_MODEL and EMBED_DIM")
+		}
+	}
+	ready := func() error {
+		if err := st.DB.Ping(ctx); err != nil {
+			return err
+		}
+		if err := st.Migrate(ctx); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+		if embedder != nil {
+			if err := st.EnableVectors(ctx, embedder, dim); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := ready(); err != nil {
+		logger.Warn("database not ready at boot; retrying in background", "err", err)
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(5 * time.Second):
+				}
+				if err := ready(); err != nil {
+					logger.Warn("database not ready", "err", err)
+					continue
+				}
+				logger.Info("database ready")
+				return
+			}
+		}()
+	}
+	return st, nil
+}
+
 // chatFromEnv builds an LLM client from PREFIX_URL, PREFIX_MODEL,
 // PREFIX_API_KEY and PREFIX_HEADER, or returns nil when PREFIX_URL is unset.
 func chatFromEnv(prefix string) *llm.Client {
@@ -122,7 +198,7 @@ func run(ctx context.Context, cmd string, args []string, logger *slog.Logger) er
 	case "serve":
 		addr := fs.String("addr", ":8080", "listen address")
 		fs.Parse(args)
-		st, err := openStore(ctx)
+		st, err := openStoreServe(ctx, logger)
 		if err != nil {
 			return err
 		}

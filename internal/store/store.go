@@ -43,16 +43,28 @@ type Store struct {
 
 // Open connects and pings.
 func Open(ctx context.Context, url string) (*Store, error) {
+	st, err := OpenLazy(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	if err := st.DB.Ping(ctx); err != nil {
+		st.Close()
+		return nil, err
+	}
+	return st, nil
+}
+
+// OpenLazy creates the pool without pinging, so it succeeds even while the
+// database is unreachable. Connections are established on first use; the
+// caller verifies connectivity and runs Migrate when ready. serve uses it so
+// the server can start listening before PostgreSQL is up.
+func OpenLazy(ctx context.Context, url string) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, err
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
-		return nil, err
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
 		return nil, err
 	}
 	return &Store{DB: pool}, nil
