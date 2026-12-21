@@ -116,6 +116,18 @@ func Handler(st *store.Store, logger *slog.Logger, issuer, audience, publicURL s
 	return mux, nil
 }
 
+// RunStdio serves the MCP server over stdin/stdout. Container catalogs such
+// as Glama run a stdio MCP server and bridge it with mcp-proxy; this shares
+// the same tools as Handler. It does not require the database at startup, so
+// pair it with a lazily opened store (store.OpenLazy): catalogs call
+// tools/list, which works while PostgreSQL is unreachable.
+func RunStdio(ctx context.Context, st *store.Store, logger *slog.Logger) error {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return New(st, logger).Run(ctx, &mcp.StdioTransport{})
+}
+
 func identity(req *mcp.CallToolRequest) (*store.Identity, error) {
 	if req.Extra == nil || req.Extra.TokenInfo == nil {
 		return nil, store.ErrDenied

@@ -28,6 +28,7 @@ const usage = `company-brain — self-hosted MCP knowledge server
 
 Usage:
   company-brain serve      [-addr :8080]          run the MCP server (path /mcp)
+  company-brain serve -stdio                      run the MCP server over stdin/stdout (catalogs like Glama)
   company-brain migrate                           apply database migrations
   company-brain bootstrap  -tenant acme -name "Acme" -admin alice
                                                   create a company and print an admin token
@@ -197,12 +198,16 @@ func run(ctx context.Context, cmd string, args []string, logger *slog.Logger) er
 	switch cmd {
 	case "serve":
 		addr := fs.String("addr", ":8080", "listen address")
+		stdio := fs.Bool("stdio", false, "serve MCP over stdin/stdout instead of HTTP (for container catalogs such as Glama that wrap a stdio server)")
 		fs.Parse(args)
 		st, err := openStoreServe(ctx, logger)
 		if err != nil {
 			return err
 		}
 		defer st.Close()
+		if *stdio {
+			return server.RunStdio(ctx, st, logger)
+		}
 		cfg, err := oidc.Load()
 		if err != nil {
 			return err
