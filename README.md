@@ -1,5 +1,7 @@
 # company-brain
 
+[![Glama](https://glama.ai/mcp/servers/lucasfth/company-brain/badges/score.svg)](https://glama.ai/mcp/servers/lucasfth/company-brain) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![CI](https://github.com/lucasfth/company-brain/actions/workflows/ci.yml/badge.svg)](https://github.com/lucasfth/company-brain/actions/workflows/ci.yml)
+
 **A self-hosted, MCP-native memory for a whole company.** Every employee's AI assistant
 (Claude, ChatGPT, Cursor, Hermes, anything that speaks MCP) reads and writes the same
 knowledge base. Folder permissions control what each person sees. Every edit is kept.
