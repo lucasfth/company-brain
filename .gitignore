@@ -3,3 +3,4 @@
 .env
 *.test
 /.tools/
+.env.bak

@@ -5,6 +5,8 @@ services:
       POSTGRES_USER: brain
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: brain
+    ports:
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,7 +18,7 @@ services:
   brain:
     build: .
     environment:
-      DATABASE_URL: postgres://brain:***@db:5432/brain?sslmode=disable
+      DATABASE_URL: postgres://brain:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/brain?sslmode=disable
       # Semantic search: point at any OpenAI-compatible embeddings API (see README).
       EMBED_URL: ${EMBED_URL:-}
       EMBED_MODEL: ${EMBED_MODEL:-}
@@ -26,8 +28,18 @@ services:
       LLM_URL: ${LLM_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      # Encrypted git-versioned backups (nightly).
+      BACKUP_NAME_KEY: ${BACKUP_NAME_KEY:-}
+      BACKUP_AGE_RECIPIENTS: ${BACKUP_AGE_RECIPIENTS:-}
+      BACKUP_GIT_DIR: ${BACKUP_GIT_DIR:-}
+      BACKUP_GIT_REMOTE: ${BACKUP_GIT_REMOTE:-}
+      BACKUP_GIT_TOKEN: ${BACKUP_GIT_TOKEN:-}
+      BACKUP_IDENTITY: ${BACKUP_IDENTITY:-}
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:18080:8080"
+      - "100.123.59.91:18080:8080"
+    volumes:
+      - backupdata:/backups
     depends_on:
       db:
         condition: service_healthy
@@ -35,3 +47,4 @@ services:
 
 volumes:
   pgdata:
+  backupdata:
