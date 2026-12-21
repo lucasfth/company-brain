@@ -11,8 +11,7 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/lucasfth/company-brain",
-      "version": "2026.0.0",
+      "identifier": "ghcr.io/lucasfth/company-brain:2026.0.0",
       "transport": {
         "type": "stdio"
       }
