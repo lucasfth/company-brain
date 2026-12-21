@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
   "name": "io.github.lucasfth/company-brain",
   "title": "Company Brain",
-  "description": "Shared company memory for AI agents: versioned documents, hybrid search, ACLs, proposals, personal vaults",
+  "description": "Shared company memory for AI agents: versioned docs, hybrid search, ACLs, proposals",
   "version": "2026.0.0",
   "repository": {
     "url": "https://github.com/lucasfth/company-brain",
