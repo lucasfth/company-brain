@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.lucasfth/company-brain",
+  "title": "Company Brain",
+  "description": "Shared company memory for AI agents: versioned documents, hybrid search, ACLs, proposals, personal vaults",
+  "version": "2026.0.0",
+  "repository": {
+    "url": "https://github.com/lucasfth/company-brain",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/lucasfth/company-brain",
+      "version": "2026.0.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ],
+  "environmentVariables": [
+    {
+      "name": "DATABASE_URL",
+      "description": "Postgres connection string; pgvector required",
+      "isSecret": true,
+      "isRequired": true
+    }
+  ]
+}
