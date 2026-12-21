@@ -36,7 +36,7 @@ type Op func(ctx context.Context, args map[string]any) (any, error)
 
 // Result is what the guest produced.
 type Result struct {
-	Output any      `json:"output"`
+	Output any      `json:"output" jsonschema:"the JSON value the guest program returned"`
 	Logs   []string `json:"logs,omitempty"`
 	Calls  int      `json:"calls"`
 }
