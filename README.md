@@ -1,6 +1,6 @@
 # company-brain
 
-[![Glama](https://glama.ai/mcp/servers/lucasfth/company-brain/badges/score.svg)](https://glama.ai/mcp/servers/lucasfth/company-brain) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![CI](https://github.com/lucasfth/company-brain/actions/workflows/ci.yml/badge.svg)](https://github.com/lucasfth/company-brain/actions/workflows/ci.yml)
+[![Glama](https://glama.ai/mcp/servers/lucasfth/company-brain/badges/score.svg)](https://glama.ai/mcp/servers/lucasfth/company-brain) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![CI](https://github.com/lucasfth/company-brain/actions/workflows/ci.yml/badge.svg)](https://github.com/lucasfth/company-brain/actions/workflows/ci.yml) [![Company Brain MCP on mcprush](https://mcprush.com/badge/company-brain-mcp/score.svg)](https://mcprush.com/to/company-brain-mcp?ref=badge)
 
 **A self-hosted, MCP-native memory for a whole company.** Every employee's AI assistant
 (Claude, ChatGPT, Cursor, Hermes, anything that speaks MCP) reads and writes the same
