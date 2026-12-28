@@ -38,6 +38,7 @@ import (
 const (
 	dreamerName         = "cb-dreamer"
 	dreamFolder         = "dreams/"
+	skillFolder         = "skills/"
 	dreamMark           = "by the Dreamer" // paragraphs the Dreamer wrote; never fingerprinted
 	dreamMinBlock       = 40               // shorter paragraphs are too generic to compare
 	dreamMaxDocFreq     = 50               // paragraphs in more documents than this are boilerplate
@@ -227,6 +228,16 @@ func blockHash(n string) int64 {
 	return int64(h.Sum64())
 }
 
+// isSkillPath reports a shared or personal skill document. Skills are
+// procedures, not knowledge notes, so the Dreamer never merges, splits or
+// promotes them. personal/<owner>/skills/ is the personal copy; skills/ is
+// the shared company copy.
+func isSkillPath(p string) bool {
+	p = path.Clean("/" + p)[1:]
+	return p == strings.TrimRight(skillFolder, "/") || strings.HasPrefix(p, skillFolder) ||
+		strings.Contains("/"+p+"/", "/"+skillFolder)
+}
+
 func isHeading(p string) bool { return strings.HasPrefix(p, "#") && !strings.Contains(p, "\n") }
 
 // dreamIndex fingerprints every document whose current revision has not
@@ -239,7 +250,7 @@ func (s *Store) dreamIndex(ctx context.Context, tenant int64) (int, error) {
 	total := 0
 	for {
 		rows, err := s.DB.Query(ctx, `
-SELECT d.id, d.current_rev, v.content
+SELECT d.id, d.path, d.current_rev, v.content
 FROM documents d
 JOIN versions v ON v.doc_id = d.id AND v.rev = d.current_rev
 LEFT JOIN dream_docs x ON x.doc_id = d.id
@@ -250,18 +261,30 @@ LIMIT 500`, tenant)
 		}
 		type doc struct {
 			id      int64
+			path    string
 			rev     int
 			content string
 		}
 		docs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (doc, error) {
 			var d doc
-			return d, r.Scan(&d.id, &d.rev, &d.content)
+			return d, r.Scan(&d.id, &d.path, &d.rev, &d.content)
 		})
 		if err != nil || len(docs) == 0 {
 			return total, err
 		}
 		err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 			for _, d := range docs {
+				if isSkillPath(d.path) {
+					// Record the revision so the skill is not reindexed, but store
+					// no fingerprints. tenant_id and sha are required; dirty stays
+					// false so dedupe never compares it.
+					if _, err := tx.Exec(ctx, `INSERT INTO dream_docs (doc_id, tenant_id, rev, sha, blocks, dirty) VALUES ($1,$2,$3,$4,0,false)
+						ON CONFLICT (doc_id) DO UPDATE SET rev=EXCLUDED.rev, sha=EXCLUDED.sha, blocks=0, dirty=false, indexed_at=now()`,
+						d.id, tenant, d.rev, sha(d.content)); err != nil {
+						return err
+					}
+					continue
+				}
 				seen := map[int64]bool{}
 				var hs []int64
 				var ls []int32
@@ -384,7 +407,8 @@ LIMIT 20000`, me.TenantID, dreamMaxDocFreq)
 	for _, p := range pairs {
 		a, b := docs[p.a], docs[p.b]
 		if a == nil || b == nil || a.archived || b.archived || !a.fresh || !b.fresh ||
-			strings.HasPrefix(a.path, dreamFolder) || strings.HasPrefix(b.path, dreamFolder) {
+			strings.HasPrefix(a.path, dreamFolder) || strings.HasPrefix(b.path, dreamFolder) ||
+			isSkillPath(a.path) || isSkillPath(b.path) {
 			continue
 		}
 		subset := p.shared == a.blocks || p.shared == b.blocks
@@ -681,6 +705,13 @@ LIMIT $3`, me.TenantID, me.PrincipalID, dreamMaxJudge)
 	}
 	failures := 0
 	for _, c := range cands {
+		if isSkillPath(c.path) {
+			rep.Skipped["skill"]++
+			if err := judge(c, false, ""); err != nil {
+				return err
+			}
+			continue
+		}
 		if secretLike.MatchString(c.content) {
 			rep.Skipped["secret_like"]++
 			if err := judge(c, false, ""); err != nil {

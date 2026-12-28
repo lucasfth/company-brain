@@ -132,6 +132,21 @@ admin_create_token      user=bob label=claude-desktop max_level=write
 Bob can now read everything under `company/` except `company/hr/`. His edits there become
 proposals. He has full control of `personal/bob/`.
 
+### Skills
+
+Skills are ordinary documents, not a new tool or a new login. A shared skill is
+`skills/<name>.md`; grant `read` or `write` on `skills/` the same way as any other folder.
+A personal skill is `personal/<name>/skills/<name>.md` and only that person can see it.
+Start a skill with frontmatter: `title`, `description` and `updated`. `description` is one
+line, `Use when <trigger>. <behavior>.` Read a skill before following it, and write it back
+with `update` and the `expected_rev` you just read. Do not put secrets or personal data in
+`skills/`. The Dreamer never merges, splits or promotes a skill.
+
+```text
+admin_grant  subject=employees folder=skills/ level=write
+update       path=skills/release.md expected_rev=0 content="---\ntitle: Release\ndescription: Use when shipping. Check the gate, then tag.\nupdated: 2026-12-27\n---\n\n# Release\n"
+```
+
 ### How access is decided
 
 1. Admins can do everything.
@@ -238,7 +253,9 @@ stays readable through `history` and `as_of`.
   the company folder it picks. By default they become proposals for whoever has write access
   there; set `dream_promote` to `2` to write them directly, or `0` to turn promotion off. Notes
   that look like they contain credentials are never sent to the LLM and never promoted. A note
-  is judged once per revision, and an hour after its last edit at the earliest.
+  is judged once per revision, and an hour after its last edit at the earliest. Skills
+  (`skills/` and `personal/<name>/skills/`) are procedures, not notes: they are never merged,
+  split or promoted.
 - **Report.** A dense daily summary of what changed and why, plus activity counts and open
   proposals, written to `dreams/<date>.md`. That folder is sealed, so only admins see it.
 

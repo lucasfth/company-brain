@@ -27,7 +27,14 @@ var Version = "dev"
 const instructions = `company-brain is the shared memory of a company plus a personal vault per employee.
 Paths: company/... is shared, personal/<you>/... is yours. Search before writing; read before editing and
 pass expected_rev to avoid overwriting someone else's change. If you only have propose access, write files a
-proposal instead of editing. Nothing is deleted: every write is a new revision and history stays readable.`
+proposal instead of editing. Nothing is deleted: every write is a new revision and history stays readable.
+
+Skills are ordinary documents with a reserved path, not a separate tool. Shared skills live at
+skills/<name>.md; reading needs a grant on skills/ and editing needs write there. Personal skills live at
+personal/<you>/skills/<name>.md and follow the personal-folder rules. Use frontmatter title, description
+and updated. description is one line: "Use when <trigger>. <behavior>." Read a skill before following it.
+Search skills/ or personal/<you>/skills/ to find one, then update with the expected_rev you just read.
+Never put secrets or personal data in skills/. The Dreamer never merges, splits or promotes a skill.`
 
 // Handler returns the HTTP handler serving MCP and the OAuth protected-
 // resource metadata, guarded by bearer tokens: internal cb_* tokens and
