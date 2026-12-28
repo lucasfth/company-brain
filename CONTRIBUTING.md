@@ -18,14 +18,14 @@ binary and runs PostgreSQL plus the server:
 
 ```sh
 git clone https://github.com/lucasfth/company-brain && cd company-brain
-export POSTGRES_PASSWORD=*** rand -hex 24)
+export POSTGRES_PASSWORD=$(openssl rand -hex 24)
 docker compose up -d --build
 docker compose run --rm brain bootstrap -tenant acme -name "Acme ApS" -admin alice
 ```
 
 The bootstrap command prints your first admin token once. Point an MCP client at
-`http://localhost:8080/mcp` with that token as a bearer header (see the README
-[Quick start](README.md#quick-start-docker)).
+`http://localhost:8080/mcp` with that token as a bearer header (see the
+[Quick start](README.md#quick-start) and the [setup guide](docs/setup.md)).
 
 To run the server directly against a local PostgreSQL instead of compose:
 
