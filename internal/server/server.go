@@ -29,12 +29,14 @@ Paths: company/... is shared, personal/<you>/... is yours. Search before writing
 pass expected_rev to avoid overwriting someone else's change. If you only have propose access, write files a
 proposal instead of editing. Nothing is deleted: every write is a new revision and history stays readable.
 
-Skills are ordinary documents with a reserved path, not a separate tool. Shared skills live at
-skills/<name>.md; reading needs a grant on skills/ and editing needs write there. Personal skills live at
-personal/<you>/skills/<name>.md and follow the personal-folder rules. Use frontmatter title, description
-and updated. description is one line: "Use when <trigger>. <behavior>." Read a skill before following it.
-Search skills/ or personal/<you>/skills/ to find one, then update with the expected_rev you just read.
-Never put secrets or personal data in skills/. The Dreamer never merges, splits or promotes a skill.`
+Skills are ordinary documents, not a separate tool. Shared skills live at skills/<name>.md; reading needs
+a grant on skills/ and editing needs write there. Personal skills live at personal/<you>/skills/<name>.md.
+Call whoami to learn <you>. Use frontmatter title, description and updated. description is one line:
+"Use when <trigger>. <behavior>." Find them with search or list (the argument is folder, not a prefix).
+Read a skill before following or editing it. Edit with write and the expected_rev you just read. A new
+skill, including when someone says save this as a skill, is write with expected_rev 0: skills/<name>.md
+when it is shared, or personal/<you>/skills/<name>.md when it is yours. If you cannot write, propose
+instead. Never put secrets or personal data in skills/. The Dreamer never merges, splits or promotes a skill.`
 
 // Handler returns the HTTP handler serving MCP and the OAuth protected-
 // resource metadata, guarded by bearer tokens: internal cb_* tokens and
@@ -360,7 +362,7 @@ func New(st *store.Store, logger *slog.Logger) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "company-brain", Version: Version},
 		&mcp.ServerOptions{Instructions: instructions, Logger: logger})
 
-	tool(s, "whoami", "Who the token belongs to and what it can do.", true,
+	tool(s, "whoami", "Who the token belongs to, whether it is admin, its cap, and its personal folder (personal/<name>/).", true,
 		func(ctx context.Context, id *store.Identity, _ EmptyIn) (WhoAmIOut, error) {
 			return WhoAmIOut{Name: id.Name, Admin: id.Admin, TokenCap: id.Policy.Cap.String(), Personal: "personal/" + id.Name + "/"}, nil
 		})
@@ -369,7 +371,7 @@ func New(st *store.Store, logger *slog.Logger) *mcp.Server {
 			h, err := st.Search(ctx, id, store.SearchInput{Query: in.Query, Folder: in.Folder, Limit: in.Limit, IncludeArchived: in.IncludeArchived, Mode: in.Mode})
 			return HitsOut{Results: h}, err
 		})
-	tool(s, "list", "List documents in a folder, most recently changed first.", true,
+	tool(s, "list", "List documents in a folder, most recently changed first. Pass folder (for example skills/ or personal/<you>/skills/); an empty folder lists everything you can see.", true,
 		func(ctx context.Context, id *store.Identity, in ListIn) (HitsOut, error) {
 			h, err := st.List(ctx, id, in.Folder, in.Limit, in.IncludeArchived)
 			return HitsOut{Results: h}, err
@@ -401,7 +403,7 @@ func New(st *store.Store, logger *slog.Logger) *mcp.Server {
 			}
 			return r, err
 		})
-	tool(s, "write", "Create or replace a document. The old revision stays in history. With propose-only access this files a proposal instead.", false,
+	tool(s, "write", "Create or replace a document. Pass expected_rev 0 for a new document and the rev from read when editing. The old revision stays in history. With propose-only access this files a proposal instead.", false,
 		func(ctx context.Context, id *store.Identity, in WriteIn) (*store.WriteResult, error) {
 			return st.Write(ctx, id, store.WriteInput{Path: in.Path, Content: in.Content, ExpectedRev: in.ExpectedRev, Reason: in.Reason})
 		})

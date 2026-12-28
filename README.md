@@ -138,13 +138,16 @@ Skills are ordinary documents, not a new tool or a new login. A shared skill is
 `skills/<name>.md`; grant `read` or `write` on `skills/` the same way as any other folder.
 A personal skill is `personal/<name>/skills/<name>.md` and only that person can see it.
 Start a skill with frontmatter: `title`, `description` and `updated`. `description` is one
-line, `Use when <trigger>. <behavior>.` Read a skill before following it, and write it back
-with `update` and the `expected_rev` you just read. Do not put secrets or personal data in
-`skills/`. The Dreamer never merges, splits or promotes a skill.
+line, `Use when <trigger>. <behavior>.` Call `whoami` to learn your own folder. Find a skill
+with `search` or `list` (`folder`, not a prefix) and `read` it before following or editing it.
+Edit with `write` and the `expected_rev` you just read. A new skill is `write` with
+`expected_rev` 0. When someone says save this as a skill, write `skills/<name>.md` if it is
+shared, or `personal/<you>/skills/<name>.md` if it is yours. Do not put secrets or personal data
+in `skills/`. The Dreamer never merges, splits or promotes a skill.
 
 ```text
 admin_grant  subject=employees folder=skills/ level=write
-update       path=skills/release.md expected_rev=0 content="---\ntitle: Release\ndescription: Use when shipping. Check the gate, then tag.\nupdated: 2026-12-27\n---\n\n# Release\n"
+write        path=skills/release.md expected_rev=0 content="---\ntitle: Release\ndescription: Use when shipping. Check the gate, then tag.\nupdated: 2026-12-27\n---\n\n# Release\n"
 ```
 
 ### How access is decided
