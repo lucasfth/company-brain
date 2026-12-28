@@ -1,30 +1,43 @@
-# company-brain
+<h1 align="center">Company Brain</h1>
 
-Self-hosted company memory for assistants. One static binary, PostgreSQL, and an MCP endpoint. Permissioned folders, full history, and hybrid multilingual search.
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/lucasfth/company-brain"><img src="https://glama.ai/mcp/servers/lucasfth/company-brain/badges/score.svg" alt="Glama"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
+  <a href="https://github.com/lucasfth/company-brain/actions/workflows/ci.yml"><img src="https://github.com/lucasfth/company-brain/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://mcprush.com/to/company-brain-mcp?ref=badge"><img src="https://mcprush.com/badge/company-brain-mcp/score.svg" alt="Company Brain MCP on mcprush"></a>
+</p>
+
+<p align="center">A self-hosted, MCP-native memory for a whole company.</p>
+
+<p align="center">
+  <a href="#overview">Overview</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#skills">Skills</a> ·
+  <a href="docs/setup.md">Setup</a> ·
+  <a href="AGENTS.md">Agents</a>
+</p>
+
+## Overview
+
+Every employee's assistant (Claude, ChatGPT, Cursor, Hermes, anything that speaks MCP) reads and writes the same knowledge base. Folder permissions control what each person sees, and every edit is kept. One static binary plus PostgreSQL. It runs on Docker, Kubernetes, bare metal or Azure.
 
 | | |
 |---|---|
-| License | [Apache-2.0](LICENSE) |
-| Go | 1.25+ |
+| Go | 1.27+ |
 | Database | PostgreSQL 15+ (17 recommended), pgvector |
 | MCP | `POST /mcp` |
 | Health | `GET /healthz` |
 | Admin | `/admin/` |
 
-## What it is
+- **One shared vault, one personal vault per person.** `company/…` is shared, `personal/<you>/…` is yours. Admins can read and edit everything.
+- **Folder permissions with inheritance.** Grant `read`, `propose` or `write` on a folder, and subfolders inherit it. A sealed folder breaks inheritance.
+- **Nothing is overwritten.** A write supersedes the previous revision. You can read a document as it was at any point in time.
+- **Proposals instead of edit wars.** Someone with `propose` access who writes a document files a proposal. Anyone with `write` there can accept it.
+- **Hybrid, multilingual search.** Keyword and semantic results are fused, so "vacation days" finds a Danish document titled *Ferieregler*.
+- **Audited, and purgeable.** Every read, search, write, denial and admin action is logged. An admin can permanently erase a document; a tombstone records that it existed and why.
+- **Skills are documents.** Shared at `skills/<name>.md`, personal at `personal/<you>/skills/<name>.md`. The Dreamer never merges, splits or promotes one.
 
-A company brain that any MCP client can use: Claude, Cursor, Codex, or your own agent.
-
-- **Permissioned folders.** Grants are `read`, `propose` or `write`, inherited down the tree until a folder is sealed. A token's cap can only lower access. Documents you cannot read never appear in search.
-- **Personal vaults.** Every user has `personal/<name>/`, visible only to them and admins.
-- **History, not deletion.** Every write is a new revision. Read the current text, an older revision, or the document as it was at a point in time. A GDPR purge erases every revision and leaves a tombstone.
-- **Proposals.** Propose access files a change for someone with write access to accept or reject.
-- **Hybrid search.** Keyword search across languages, plus optional semantic search. Permissions apply to both.
-- **Code mode.** One short read-only program can search and read many documents, then return only the answer.
-- **The Dreamer.** A nightly pass merges duplicates, splits shared text, promotes useful personal notes, and writes a report. It never touches skills.
-- **Admin UI.** Users, groups, grants, tokens, proposals, settings and the audit log, in server-rendered pages.
-
-Setup, deploy, tools and operations are in [docs/setup.md](docs/setup.md). Agents start at [AGENTS.md](AGENTS.md).
+Deploy, tools, search, the Dreamer, connectors, backups and OIDC are in the [setup guide](docs/setup.md). Agents start at [AGENTS.md](AGENTS.md).
 
 ## Quick start
 
@@ -35,30 +48,25 @@ docker compose up -d --build
 docker compose run --rm brain bootstrap -tenant acme -name "Acme ApS" -admin alice
 ```
 
-Point the client at `http://localhost:8080/mcp` with the token as a bearer header. Use TLS outside localhost. Docker, Helm, bare metal and Azure are in [docs/setup.md](docs/setup.md#deploy).
+Point the client at `http://localhost:8080/mcp` with the token as a bearer header. Use TLS outside localhost. Docker, Helm, bare metal and Azure are in [Deploy](docs/setup.md#deploy).
 
 ## Skills
 
-Skills are ordinary documents, not a new tool or a new login. A shared skill is `skills/<name>.md`. A personal skill is `personal/<name>/skills/<name>.md`, and only that person can see it.
-
-Call `whoami` to learn your own folder. Find a skill with `search` or `list` (`folder`, not a prefix) and `read` it before following or editing it. Edit with `write` and the `expected_rev` you just read. A new skill is `write` with `expected_rev` 0. When someone says save this as a skill, write `skills/<name>.md` if it is shared, or `personal/<you>/skills/<name>.md` if it is yours. Do not put secrets or personal data in `skills/`. The Dreamer never merges, splits or promotes a skill.
+Skills are ordinary documents, not a new tool or a new login. Call `whoami` to learn your own folder. Find a skill with `search` or `list` (`folder`, not a prefix) and `read` it before following or editing it. Edit with `write` and the `expected_rev` you just read. A new skill is `write` with `expected_rev` 0. When someone says save this as a skill, write `skills/<name>.md` if it is shared, or `personal/<you>/skills/<name>.md` if it is yours. Do not put secrets or personal data in `skills/`.
 
 ```text
 admin_grant  subject=employees folder=skills/ level=write
 write        path=skills/release.md expected_rev=0 content="---\ntitle: Release\ndescription: Use when shipping. Check the gate, then tag.\nupdated: 2026-12-27\n---\n\n# Release\n"
 ```
 
-## Layout
+## Documentation
 
-| Path | What |
+| Guide | Use it for |
 |---|---|
-| `cmd/company-brain` | Binary |
-| `internal/acl` | Permission model |
-| `internal/store` | PostgreSQL |
-| `internal/server` | MCP tools and admin UI |
-| `internal/embed`, `internal/llm` | Embedding and chat clients |
-| `internal/codemode` | Sandbox for `read_code` |
-| `deploy/` | Compose, Helm, systemd, Azure |
+| [Setup](docs/setup.md) | Deploy, tools, permissions, search, the Dreamer, backups, OIDC |
+| [AGENTS.md](AGENTS.md) | How an agent should use the brain |
+| [Contributing](CONTRIBUTING.md) | Local development and pull requests |
+| [API access](docs/api-access.md) | HTTP access outside MCP |
 
 ## License
 
