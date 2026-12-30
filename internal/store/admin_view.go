@@ -80,6 +80,8 @@ type User struct {
 	Kind     string
 	Admin    bool
 	InGroups []string
+	// Logins lists the external identities linked to this user.
+	Logins []IdentityRow
 }
 
 // Group is one group with its members.
@@ -134,6 +136,26 @@ func (s *Store) UsersAndGroups(ctx context.Context, id *Identity) ([]User, []Gro
 			if users[j].Name == m.member {
 				users[j].InGroups = append(users[j].InGroups, m.group)
 			}
+		}
+	}
+	// Attach the linked external identities to their users.
+	idrows, err := s.ExternalIdentities(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	byPrincipal := map[int64][]IdentityRow{}
+	for _, row := range idrows {
+		byPrincipal[row.PrincipalID] = append(byPrincipal[row.PrincipalID], row)
+	}
+	for i := range users {
+		// UsersAndGroups does not select ids; re-resolve by name is cheap and
+		// names are unique per tenant.
+		var pid int64
+		if err := s.DB.QueryRow(ctx, `SELECT id FROM principals WHERE tenant_id=$1 AND name=$2`, id.TenantID, users[i].Name).Scan(&pid); err != nil {
+			return nil, nil, err
+		}
+		if logins, ok := byPrincipal[pid]; ok {
+			users[i].Logins = logins
 		}
 	}
 	return users, groups, nil

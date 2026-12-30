@@ -438,3 +438,103 @@ func TestDiscoveryWithBaseIssuerURL(t *testing.T) {
 		t.Fatalf("auth endpoint = %q, want %q", p.Endpoint().AuthURL, idp.issuer+"/authorize")
 	}
 }
+
+func TestDefaultRedirectToApp(t *testing.T) {
+	// A login without a return parameter must land on the SPA, not the site
+	// root: the site root is not served by this process.
+	st, _ := setupFlowStore(t)
+	idp := newFakeIdP(t)
+	cfg := flowConfig(idp.issuer)
+	ts := httptest.NewServer(flowMux(st, cfg))
+	defer ts.Close()
+	cfg.RedirectURL = ts.URL + "/auth/callback"
+	ts.Config.Handler = flowMux(st, cfg)
+
+	idp.claimsFor(map[string]any{"sub": "default-1", "email": "dave@example.com", "email_verified": true, "name": "Dave"})
+	resp := driveLoginWithNonce(t, idp, ts.URL, "")
+	if resp.StatusCode != http.StatusFound || oidcError(resp) != "" {
+		t.Fatalf("login: status=%d err=%q", resp.StatusCode, oidcError(resp))
+	}
+	if loc, _ := url.Parse(resp.Header.Get("Location")); loc.Path != "/app/" {
+		t.Fatalf("default redirect = %q, want /app/", resp.Header.Get("Location"))
+	}
+}
+
+func TestReturnURLSurvivesIdPRedirect(t *testing.T) {
+	// The session cookie must survive the redirect back from the IdP: the
+	// callback response carries it, and it resolves to the logged-in user.
+	st, _ := setupFlowStore(t)
+	idp := newFakeIdP(t)
+	cfg := flowConfig(idp.issuer)
+	ts := httptest.NewServer(flowMux(st, cfg))
+	defer ts.Close()
+	cfg.RedirectURL = ts.URL + "/auth/callback"
+	ts.Config.Handler = flowMux(st, cfg)
+
+	idp.claimsFor(map[string]any{"sub": "survive-1", "email": "erin@example.com", "email_verified": true, "name": "Erin"})
+	resp := driveLoginWithNonce(t, idp, ts.URL, "/app/graph")
+	if resp.StatusCode != http.StatusFound || oidcError(resp) != "" {
+		t.Fatalf("login: status=%d err=%q", resp.StatusCode, oidcError(resp))
+	}
+	if loc, _ := url.Parse(resp.Header.Get("Location")); loc.Path != "/app/graph" {
+		t.Fatalf("redirect = %q, want /app/graph", resp.Header.Get("Location"))
+	}
+	ck := sessionCookie(resp)
+	if ck == nil {
+		t.Fatal("no session cookie on the callback response")
+	}
+	// Cookie flags that let the browser carry it across the redirect.
+	if ck.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("session cookie SameSite = %v, want Lax", ck.SameSite)
+	}
+	if !ck.HttpOnly {
+		t.Fatal("session cookie must be HttpOnly")
+	}
+	// And it resolves to the linked principal.
+	ws, err := st.WebSession(context.Background(), ck.Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws.Source != "oidc" || ws.Name != "erin" {
+		t.Fatalf("session = %+v", ws)
+	}
+}
+
+func TestLoginWithLiveSessionSkipsIdP(t *testing.T) {
+	// A signed-in visitor hitting /auth/login goes straight to the intended
+	// page with the existing session cookie intact: the IdP round trip is
+	// skipped, so the session provably survives.
+	st, _ := setupFlowStore(t)
+	idp := newFakeIdP(t)
+	cfg := flowConfig(idp.issuer)
+	ts := httptest.NewServer(flowMux(st, cfg))
+	defer ts.Close()
+	cfg.RedirectURL = ts.URL + "/auth/callback"
+	ts.Config.Handler = flowMux(st, cfg)
+
+	idp.claimsFor(map[string]any{"sub": "live-1", "email": "fred@example.com", "email_verified": true, "name": "Fred"})
+	resp := driveLoginWithNonce(t, idp, ts.URL, "/app/")
+	ck := sessionCookie(resp)
+	if ck == nil {
+		t.Fatal("no session cookie")
+	}
+
+	c := clientNoRedirect()
+	req, _ := http.NewRequest("GET", ts.URL+"/auth/login?return="+url.QueryEscape("/app/proposals"), nil)
+	req.AddCookie(ck)
+	resp2, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusFound {
+		t.Fatalf("status = %d, want 302", resp2.StatusCode)
+	}
+	if loc := resp2.Header.Get("Location"); loc != "/app/proposals" {
+		t.Fatalf("location = %q, want /app/proposals", loc)
+	}
+	// The original cookie was sent back unchanged: still live.
+	if _, err := st.WebSession(context.Background(), ck.Value); err != nil {
+		t.Fatalf("session died: %v", err)
+	}
+}

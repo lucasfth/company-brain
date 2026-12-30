@@ -401,3 +401,9 @@ func (s *Store) Maintain(ctx context.Context) ([]MaintenanceReport, error) {
 	}
 	return out, nil
 }
+
+// PrincipalIDByName resolves a principal name in the caller's tenant. It is
+// the exported form of principalID for callers outside this package.
+func (s *Store) PrincipalIDByName(ctx context.Context, id *Identity, name string) (int64, error) {
+	return s.principalID(ctx, id.TenantID, name)
+}
