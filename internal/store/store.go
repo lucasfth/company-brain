@@ -238,6 +238,46 @@ func TitleOf(path, content string) string {
 	return strings.TrimSuffix(name, ".md")
 }
 
+// TagsOf extracts #tag tokens from document content, sorted and deduped.
+// Fenced code blocks are skipped so example code does not leak pseudo-tags.
+func TagsOf(content string) []string {
+	seen := map[string]bool{}
+	var out []string
+	inFence := false
+	for _, line := range strings.Split(content, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		for _, tok := range strings.Fields(strings.ReplaceAll(line, "`", " ")) {
+			if len(tok) < 2 || tok[0] != '#' {
+				continue
+			}
+			tag := strings.ToLower(strings.TrimRight(tok, "#,.;:!?)]}"))
+			if len(tag) < 2 {
+				continue
+			}
+			ok := true
+			for _, r := range tag[1:] {
+				if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+					ok = false
+					break
+				}
+			}
+			if !ok || seen[tag] {
+				continue
+			}
+			seen[tag] = true
+			out = append(out, tag)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // visibleClause returns a SQL predicate over alias d and its args, starting
 // at placeholder $n, restricting rows to what the scope allows.
 func visibleClause(sc acl.Scope, n int) (string, []any) {

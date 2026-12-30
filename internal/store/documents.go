@@ -80,9 +80,15 @@ func (s *Store) Write(ctx context.Context, id *Identity, in WriteInput) (*WriteR
 				id.TenantID, path).Scan(&base)
 		}
 		var pid int64
+		// token_id references tokens(id); a web session has no token, so 0
+		// must become SQL NULL rather than a dangling foreign key.
+		var tokenID any
+		if id.TokenID != 0 {
+			tokenID = id.TokenID
+		}
 		err := s.DB.QueryRow(ctx, `INSERT INTO proposals (tenant_id, path, base_rev, content, reason, proposer_id, token_id)
 			VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-			id.TenantID, path, base, in.Content, in.Reason, id.PrincipalID, id.TokenID).Scan(&pid)
+			id.TenantID, path, base, in.Content, in.Reason, id.PrincipalID, tokenID).Scan(&pid)
 		if err != nil {
 			return nil, err
 		}
