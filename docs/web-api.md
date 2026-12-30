@@ -1,0 +1,18 @@
+# Web UI contract
+SPA at /app/ (built from web/, embedded in the Go binary). API under /api/web/. JSON. Auth: existing cb_session cookie (Pocket ID / OIDC login via GET /auth/login). Agent bearer tokens are NOT accepted here.
+Errors: {"error":"..."} with 401 (no session), 403 (CSRF), 404 (missing OR not readable: never distinguish), 409 (rev conflict, includes "current_rev"), 400.
+Every POST needs header X-CSRF-Token equal to the value from /me.
+All data goes through the existing permission-checked store methods.
+
+GET  /api/web/me                      {"name","admin","csrf"}
+GET  /api/web/pages                   {"pages":[{"path","title","rev","updated_at","can":"read|propose|write"}]}  readable pages only
+GET  /api/web/page?path=&rev=         store.Doc fields + "can"
+GET  /api/web/history?path=           {"revisions":[store.HistoryEntry]}
+GET  /api/web/search?q=&folder=       {"hits":[store.Hit]}
+GET  /api/web/graph                   {"nodes":[{"path","title","tags":[]}],"links":[{"source","target"}]}  readable pages only; links are [[wiki]] and relative .md links found in page content; a link to an unreadable or missing page is omitted entirely
+POST /api/web/page   {"path","content","expected_rev","reason"}  store.WriteResult (status written|proposed)
+GET  /api/web/proposals               {"proposals":[store.Proposal with content]}
+POST /api/web/proposals/decide {"id","accept","note"}  store.WriteResult
+Restore = POST /page with the old content and current expected_rev.
+Logout = POST /auth/logout.
+No emojis anywhere in UI, code or docs. Icons only (lucide).
