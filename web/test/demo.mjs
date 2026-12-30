@@ -1,5 +1,6 @@
 // Headless demo test: serves web/dist-demo and clicks through the flows.
-import { chromium } from "/Users/gimle/portfolio-field-notes/tools/node_modules/playwright/index.mjs";
+// Needs Playwright: npm i --no-save playwright && npx playwright install chromium
+import { chromium } from "playwright";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 

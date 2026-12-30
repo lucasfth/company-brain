@@ -6,4 +6,5 @@
 .env.bak
 node_modules/
 /web/dist-demo/
-/internal/webapi/dist/
+/internal/webapi/dist/*
+!/internal/webapi/dist/.gitkeep

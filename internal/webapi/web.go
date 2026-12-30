@@ -18,7 +18,10 @@ import (
 	"github.com/lucasfth/company-brain/internal/store"
 )
 
-//go:embed dist/*
+// dist holds the built SPA. Only .gitkeep is tracked, so a fresh clone
+// compiles; build web/ to fill it.
+//
+//go:embed all:dist
 var distFS embed.FS
 
 // API serves the web API. Paths on the mux are relative to /api/web;
