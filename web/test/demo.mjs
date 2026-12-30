@@ -41,6 +41,15 @@ await page.click("[data-act='save']");
 await page.waitForSelector("text=Saved as rev 2", { timeout: 5000 });
 log("save: Saved as rev 2");
 
+// a relative link with ".." opens the normalised path
+await page.click("[data-act='edit']");
+await page.fill("textarea[aria-label='Markdown']", "[up](../eng/deploys.md)");
+await page.click("article a[data-href]");
+await page.waitForSelector("text=company/eng/deploys.md · rev", { timeout: 5000 });
+log("relative link: opened company/eng/deploys.md");
+await page.click("[data-page='company/handbook/onboarding.md']");
+await page.waitForSelector("[data-rev='2']");
+
 // history: two revisions; select rev 1, see diff, restore
 log("history entries:", await page.locator("[data-rev]").count());
 await page.click("[data-rev='1']");
