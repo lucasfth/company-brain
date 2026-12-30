@@ -8,12 +8,12 @@
 <table class="people">
 <thead><tr><th>Name</th><th>Admin</th><th>Groups</th><th>Linked logins</th></tr></thead>
 <tbody>
-{{range .Users}}
+{{range $u := .Users}}
 <tr><td>{{.Name}}</td><td>{{if .Admin}}yes{{else}}no{{end}}</td><td>{{if .InGroups}}{{join .InGroups ", "}}{{else}}—{{end}}</td><td>{{if .Logins}}{{range .Logins}}<span class="login">{{.Issuer}} / {{.Subject}}</span>
 <form class="inline" method="post" action="/admin/users">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="action" value="unlink">
-<input type="hidden" name="principal" value="{{$.ID.Name}}">
+<input type="hidden" name="principal" value="{{$u.Name}}">
 <input type="hidden" name="issuer" value="{{.Issuer}}">
 <input type="hidden" name="subject" value="{{.Subject}}">
 <button type="submit">Unlink</button>

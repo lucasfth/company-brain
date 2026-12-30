@@ -294,6 +294,11 @@ func TestUILinkIdentity(t *testing.T) {
 		t.Fatalf("audit link: %d", n)
 	}
 
+	// The row's unlink form names that user, not the signed-in admin.
+	if !strings.Contains(body, `name="principal" value="alice"`) {
+		t.Fatal("unlink form does not name the linked user")
+	}
+
 	// --- linking the same pair again is a conflict, shown as an error ---
 	code, body = post("/admin/users", form)
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "already linked") {
