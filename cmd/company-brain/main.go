@@ -22,6 +22,7 @@ import (
 	"github.com/lucasfth/company-brain/internal/server"
 	"github.com/lucasfth/company-brain/internal/store"
 	"github.com/lucasfth/company-brain/internal/ui"
+	"github.com/lucasfth/company-brain/internal/webapi"
 )
 
 const usage = `company-brain — self-hosted MCP knowledge server
@@ -235,6 +236,9 @@ func run(ctx context.Context, cmd string, args []string, logger *slog.Logger) er
 			return fmt.Errorf("ui: %w", err)
 		}
 		mux.Handle("/admin/", http.StripPrefix("/admin", adminUI.Handler()))
+		web := webapi.New(st, logger)
+		mux.Handle("/api/web/", http.StripPrefix("/api/web", web.Handler()))
+		mux.Handle("/app/", http.StripPrefix("/app", web.SPA()))
 		srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 		go maintainLoop(ctx, st, logger)
 		go dreamLoop(ctx, st, logger)
