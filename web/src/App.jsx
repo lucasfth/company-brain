@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { FileText, Moon, Network, Search, GitPullRequest } from "lucide-react";
-import { Passkey1 } from "@/components/passkey1";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FileText, LogOut, Moon, Network, Search, GitPullRequest, Sun } from "lucide-react";
+import { SignInCard } from "@/components/sign-in-card";
 import { Timeline9 } from "@/components/timeline9";
 import { IssueList1 } from "@/components/issue-list1";
 import { Button } from "@/components/ui/button";
@@ -9,28 +9,44 @@ import { Input } from "@/components/ui/input";
 import { Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Graph from "./Graph";
-import { diff, docs, folder, level, md, proposals, readable, title } from "./data";
+import { DiffView } from "./diff";
+import { render, setLinkResolver } from "./markdown";
+import { ApiError, decideProposal, getGraph, getHistory, getMe, getPages, getPage, getProposals, logout, search, setCsrf, writePage } from "./api";
 
-const Diff = ({ a, b }) => <pre className="my-2 overflow-auto rounded-lg border bg-card p-2 text-sm whitespace-pre-wrap">{diff(a, b).map(([s, t], i) => <div key={i} data-d={s} className={s === "+" ? "bg-green-500/20" : s === "−" ? "bg-red-500/20" : ""}>{s} {t}</div>)}</pre>;
+const folderOf = (p) => { const i = p.lastIndexOf("/"); return i === -1 ? "" : p.slice(0, i); };
 
 // Frame adapted from shadcnblocks Application Shell 1 (free block)
-function Nav({ user, view, path, go }) {
+function Nav({ me, pages, view, path, go }) {
   const { setOpenMobile } = useSidebar();
   const to = (v, p) => { go(v, p); setOpenMobile(false); };
-  const paths = readable(user);
+  const groups = useMemo(() => {
+    const byFolder = new Map();
+    for (const p of pages) {
+      const f = folderOf(p.path);
+      if (!byFolder.has(f)) byFolder.set(f, []);
+      byFolder.get(f).push(p);
+    }
+    return [...byFolder.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [pages]);
   return (
     <Sidebar>
-      <SidebarHeader className="px-4 py-3 font-semibold">🧠 Company Brain</SidebarHeader>
+      <SidebarHeader className="px-4 py-3 font-semibold">Company Brain</SidebarHeader>
       <SidebarContent>
         <SidebarGroup><SidebarMenu>
           {[["search", "Search", Search], ["graph", "Graph", Network], ["proposals", "Proposals", GitPullRequest]].map(([v, label, Icon]) => (
-            <SidebarMenuItem key={v}><SidebarMenuButton data-nav={v} isActive={view === v} onClick={() => to(v)}><Icon />{label}</SidebarMenuButton></SidebarMenuItem>
+            <SidebarMenuItem key={v}>
+              <SidebarMenuButton data-nav={v} isActive={view === v} onClick={() => to(v)}><Icon />{label}</SidebarMenuButton>
+            </SidebarMenuItem>
           ))}
         </SidebarMenu></SidebarGroup>
-        {[...new Set(paths.map(folder))].map((f) => (
-          <SidebarGroup key={f}><SidebarGroupLabel>{f}</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>
-            {paths.filter((p) => folder(p) === f).map((p) => (
-              <SidebarMenuItem key={p}><SidebarMenuButton data-page={p} isActive={view === "page" && path === p} onClick={() => to("page", p)}><FileText />{title(p)}</SidebarMenuButton></SidebarMenuItem>
+        {groups.map(([f, list]) => (
+          <SidebarGroup key={f}><SidebarGroupLabel>{f || "root"}</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>
+            {list.map((p) => (
+              <SidebarMenuItem key={p.path}>
+                <SidebarMenuButton data-page={p.path} isActive={view === "page" && path === p.path} onClick={() => to("page", p.path)}>
+                  <FileText />{p.title}
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             ))}
           </SidebarMenu></SidebarGroupContent></SidebarGroup>
         ))}
@@ -39,83 +55,284 @@ function Nav({ user, view, path, go }) {
   );
 }
 
-function Page({ user, path, go, bump }) {
-  const h = docs[path], n = h.length, l = level(user, path);
-  const [rev, setRev] = useState(n);
+function Markdown({ text, onNav, baseFolder }) {
+  return <div className="md" onClick={(e) => {
+    const w = e.target.dataset?.w;
+    const h = e.target.dataset?.href;
+    if (w) onNav(w);
+    else if (h) {
+      // relative .md links: resolve against the current page's folder.
+      const target = (baseFolder ? baseFolder + "/" : "") + h.replace(/^\.\//, "");
+      onNav(target);
+    }
+  }} dangerouslySetInnerHTML={{ __html: render(text) }} />;
+}
+
+function Page({ path, go, onRefreshPages }) {
+  const [doc, setDoc] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [rev, setRev] = useState(null);
   const [edit, setEdit] = useState(null);
   const [msg, setMsg] = useState(null);
-  const x = h[rev - 1];
-  const add = (by, why, text, ok) => { h.push({ by, why, text, ok }); setRev(h.length); bump(); };
-  const save = () => {
-    if (edit.base !== h.length) { setMsg(<><b>Not saved.</b> The page moved to rev {h.length} while you were editing. This changed:<Diff a={h[edit.base - 1].text} b={h.at(-1).text} />Merge it into your text, then save again.</>); setEdit({ ...edit, base: h.length }); return; }
-    if (l === "write") { add(user, "edited in browser", edit.text); setMsg(`Saved as rev ${h.length}`); }
-    else { (proposals[path] ??= []).push({ by: user, text: edit.text, base: h.length }); setMsg("Sent for review. Switch to alice to accept it."); bump(); }
-    setEdit(null);
+  const [err, setErr] = useState(null);
+  const [proposalsForPath, setProposalsForPath] = useState([]);
+
+  const load = useCallback(async (r) => {
+    setErr(null);
+    try {
+      const [d, h, props] = await Promise.all([getPage(path, r), getHistory(path), getProposals()]);
+      setDoc(d);
+      setHistory(h.revisions ?? []);
+      setRev(r ?? d.rev);
+      setProposalsForPath((props.proposals ?? []).filter((p) => p.path === path));
+      if (r === undefined || r === null) setRev(d.rev);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) setErr("This page does not exist or you cannot read it.");
+      else if (e instanceof ApiError && e.status === 403) setErr(e.message);
+      else setErr(e.message || String(e));
+    }
+  }, [path]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const latest = history[0];
+  const viewing = rev === null ? null : history.find((h) => h.rev === rev);
+  const shownText = doc?.content ?? "";
+  const canWrite = doc?.can === "write";
+  const canPropose = doc?.can === "propose";
+
+  const save = async () => {
+    setErr(null);
+    try {
+      const reason = edit.reason || "";
+      const res = await writePage(path, edit.text, edit.base, reason);
+      setEdit(null);
+      setMsg(res.status === "written" ? `Saved as rev ${res.rev}.` : "Sent for review.");
+      if (res.status === "written") { await load(); onRefreshPages(); }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setMsg({ conflict: true, currentRev: e.currentRev });
+        setEdit((old) => (old ? { ...old, base: e.currentRev } : old));
+      } else setErr(e.message || String(e));
+    }
   };
+
+  const restore = async () => {
+    setErr(null);
+    try {
+      const target = await getPage(path, rev);
+      const res = await writePage(path, target.content, doc.rev, `restored rev ${rev}`);
+      setMsg(res.status === "written" ? `Restored as rev ${res.rev}.` : "Restore sent for review.");
+      if (res.status === "written") { await load(); onRefreshPages(); }
+    } catch (e) { setErr(e.message || String(e)); }
+  };
+
+  const decide = async (p, accept) => {
+    setErr(null);
+    try {
+      const res = await decideProposal(p.id, accept, "");
+      setMsg(res.status === "written" ? "Accepted." : "Decision recorded.");
+      await load();
+      onRefreshPages();
+    } catch (e) { setErr(e.message || String(e)); }
+  };
+
+  if (err) return <div className="p-4"><Card className="block p-3 text-sm">{err}</Card></div>;
+  if (!doc) return <div className="p-4 text-sm text-muted-foreground">Loading…</div>;
+
+  const older = rev !== null && latest && rev < latest.rev;
+
   return (
     <div className="grid flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_280px]">
       <article className="min-w-0">
-        <p className="text-xs text-muted-foreground">{path} · rev {rev}{rev === n ? " (latest)" : ""} · you can {l}</p>
-        {msg && <Card className="my-3 block border-primary p-3 text-sm">{msg}</Card>}
-        {(proposals[path] ?? []).map((p, i) => (
-          <Card key={i} className="my-3 block p-3 text-sm">Proposed by <b>{p.by}</b><Diff a={h.at(-1).text} b={p.text} />
-            {l !== "write" ? "Waiting for review" : p.base !== n ? "Page changed since this was proposed." : <Button size="sm" data-act="accept" onClick={() => { proposals[path].splice(i, 1); add(p.by, "accepted proposal", p.text, user); setMsg("Accepted"); }}>Accept</Button>}
+        <p className="text-xs text-muted-foreground">{path} · rev {rev}{latest && rev === latest.rev ? " (latest)" : ""} · you can {doc.can}</p>
+        {msg && (
+          <Card className="my-3 block border-primary p-3 text-sm">
+            {msg.conflict ? (
+              <>
+                <p><b>Not saved.</b> The page moved to rev {msg.currentRev} while you were editing. Merge the changes into your text, then save again.</p>
+                <Button size="sm" className="mt-2" onClick={async () => {
+                  try {
+                    const cur = await getPage(path, msg.currentRev);
+                    setEdit((old) => (old ? { ...old, text: mergeText(old.text, cur.content) } : old));
+                    setMsg(null);
+                  } catch (e) { setErr(e.message || String(e)); }
+                }}>Reload latest into editor</Button>
+              </>
+            ) : msg}
+          </Card>
+        )}
+        {proposalsForPath.map((p) => (
+          <Card key={p.id} className="my-3 block p-3 text-sm">
+            Proposed by <b>{p.proposer}</b>{p.reason ? `: ${p.reason}` : ""}
+            <DiffView a={shownText} b={p.content} />
+            {p.can_decide ? (
+              <div className="flex gap-2">
+                <Button size="sm" data-act="accept" onClick={() => decide(p, true)}>Accept</Button>
+                <Button size="sm" variant="outline" data-act="reject" onClick={() => decide(p, false)}>Reject</Button>
+              </div>
+            ) : "Waiting for review"}
           </Card>
         ))}
-        {edit ? (<div className="mt-3 grid gap-3 xl:grid-cols-2">
-          <textarea aria-label="Markdown" className="h-80 rounded-lg border bg-card p-3 font-mono text-sm" value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} />
-          <div className="md rounded-lg border p-3" dangerouslySetInnerHTML={{ __html: md(user, edit.text) }} />
-          <div className="flex flex-wrap gap-2 xl:col-span-2">
-            <Button data-act="save" onClick={save}>{l === "write" ? "Save" : "Propose change"}</Button>
-            <Button variant="outline" data-act="cancel" onClick={() => { setEdit(null); setMsg(null); }}>Cancel</Button>
-            <Button variant="ghost" data-act="clash" onClick={() => { h.push({ by: "bob", why: "edit made meanwhile", text: h.at(-1).text + "\nAsk Bob for door access." }); setMsg("Bob just saved. Now press Save."); bump(); }}>Simulate someone else saving</Button>
+        {edit ? (
+          <div className="mt-3 grid gap-3 xl:grid-cols-2">
+            <textarea aria-label="Markdown" className="h-80 rounded-lg border bg-card p-3 font-mono text-sm" value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} />
+            <Markdown text={edit.text} onNav={(p) => go("page", p)} baseFolder={folderOf(path)} />
+            <div className="flex flex-wrap items-center gap-2 xl:col-span-2">
+              <Input aria-label="Reason" placeholder="Reason (optional)" className="max-w-xs" value={edit.reason} onChange={(e) => setEdit({ ...edit, reason: e.target.value })} />
+              <Button data-act="save" onClick={save}>{canWrite ? "Save" : "Propose change"}</Button>
+              <Button variant="outline" data-act="cancel" onClick={() => { setEdit(null); setMsg(null); }}>Cancel</Button>
+            </div>
           </div>
-        </div>) : (<>
-          {rev < n && <Card className="my-3 block p-3"><p className="text-sm font-medium">Changes from rev {rev} to latest</p><Diff a={x.text} b={h.at(-1).text} />{l === "write" && <Button size="sm" data-act="restore" onClick={() => { add(user, `restored rev ${rev}`, x.text); setMsg(`Restored as rev ${h.length}`); }}>Restore as new revision</Button>}</Card>}
-          <div className="md" onClick={(e) => e.target.dataset.w && go("page", e.target.dataset.w)} dangerouslySetInnerHTML={{ __html: md(user, x.text) }} />
-          {rev === n && l !== "read" && <Button className="mt-4" data-act="edit" onClick={() => { setEdit({ base: n, text: x.text }); setMsg(null); }}>{l === "write" ? "Edit" : "Suggest an edit"}</Button>}
+        ) : (<>
+          {older && (
+            <Card className="my-3 block p-3">
+              <p className="text-sm font-medium">Changes from rev {rev} to rev {latest.rev}</p>
+              <DiffView a={shownText} b={doc.content} />
+              {canWrite && <Button size="sm" data-act="restore" onClick={restore}>Restore as new revision</Button>}
+            </Card>
+          )}
+          <Markdown text={shownText} onNav={(p) => go("page", p)} baseFolder={folderOf(path)} />
+          {latest && rev === latest.rev && doc.can !== "read" && (
+            <Button className="mt-4" data-act="edit" onClick={() => { setEdit({ base: doc.rev, text: shownText, reason: "" }); setMsg(null); }}>
+              {canWrite ? "Edit" : "Suggest an edit"}
+            </Button>
+          )}
         </>)}
       </article>
-      <aside><p className="mb-2 text-sm font-semibold">History</p><Timeline9 entries={h.map((e, i) => ({ ...e, rev: i + 1 })).reverse()} selected={rev} onSelect={(r) => { setRev(r); setEdit(null); setMsg(null); }} /></aside>
+      <aside>
+        <p className="mb-2 text-sm font-semibold">History</p>
+        <Timeline9 entries={[...history].reverse()} selected={rev} onSelect={(r) => { setRev(r); setEdit(null); setMsg(null); load(r); }} />
+      </aside>
     </div>
   );
 }
 
+// naive merge: keep the edited lines and append lines only present in the
+// latest revision so nothing is silently lost on a conflict.
+function mergeText(mine, theirs) {
+  const myLines = mine.split("\n");
+  const missing = theirs.split("\n").filter((l) => l.trim() !== "" && !myLines.includes(l));
+  return mine + (missing.length ? "\n" + missing.join("\n") : "");
+}
+
 export default function App() {
-  const [signed, setSigned] = useState(false);
-  const [user, setUser] = useState("alice");
-  const [dark, setDark] = useState(matchMedia("(prefers-color-scheme: dark)").matches);
+  const [me, setMe] = useState(null);
+  const [authState, setAuthState] = useState("loading"); // loading | signed-out | signed-in
+  const [pages, setPages] = useState([]);
+  const [graph, setGraph] = useState(null);
+  const [dark, setDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
   const [view, setView] = useState("graph");
-  const [path, setPath] = useState("company/eng/onboarding.md");
+  const [path, setPath] = useState(null);
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [, setTick] = useState(0);
+  const [hits, setHits] = useState([]);
+  const [folderFilter, setFolderFilter] = useState("");
+  const [proposals, setProposals] = useState([]);
+
   useEffect(() => { document.documentElement.classList.toggle("dark", dark); }, [dark]);
-  useEffect(() => { const k = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "k") { e.preventDefault(); document.getElementById("q")?.focus(); } }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, []);
-  const go = (v, p) => { setView(v); if (p) setPath(p); };
+  useEffect(() => {
+    const k = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "k") { e.preventDefault(); document.getElementById("q")?.focus(); } };
+    addEventListener("keydown", k);
+    return () => removeEventListener("keydown", k);
+  }, []);
 
-  if (!signed) return <Passkey1 logo={null} fallbackLink={null} heading="Company Brain" description="Preview with made-up data. No real sign-in happens here." button={{ text: "Sign in with Pocket ID", url: "#" }} submittingLabel="Signing in…" successMessage="Signed in" onSubmit={async () => setSigned(true)} />;
+  const boot = useCallback(async () => {
+    try {
+      const m = await getMe();
+      setCsrf(m.csrf);
+      setMe(m);
+      setAuthState("signed-in");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) { setAuthState("signed-out"); setMe(null); }
+      else setAuthState("signed-out");
+    }
+  }, []);
 
-  const paths = readable(user);
-  const hits = paths.filter((p) => (filter === "all" || folder(p).startsWith(filter)) && docs[p].at(-1).text.toLowerCase().includes(q.toLowerCase()))
-    .map((p) => { const t = docs[p].at(-1).text; const i = Math.max(0, t.toLowerCase().indexOf(q.toLowerCase()) - 30); return { path: p, title: title(p), snippet: t.slice(i, i + 110) }; });
-  const waiting = paths.filter((p) => proposals[p]?.length);
+  useEffect(() => { boot(); }, [boot]);
+
+  const refreshPages = useCallback(async () => {
+    try {
+      const r = await getPages();
+      setPages(r.pages ?? []);
+    } catch { /* session may have expired; /me will catch it */ }
+  }, []);
+
+  useEffect(() => {
+    if (authState !== "signed-in") return;
+    refreshPages();
+    getGraph().then(setGraph).catch(() => setGraph({ nodes: [], links: [] }));
+  }, [authState, refreshPages]);
+
+  useEffect(() => {
+    if (authState === "signed-in" && view === "proposals") getProposals().then((r) => setProposals(r.proposals ?? [])).catch(() => setProposals([]));
+  }, [authState, view]);
+
+  useEffect(() => {
+    if (authState !== "signed-in" || view !== "search" || !q.trim()) { setHits([]); return; }
+    const t = setTimeout(() => {
+      search(q, folderFilter).then((r) => setHits(r.hits ?? [])).catch(() => setHits([]));
+    }, 200);
+    return () => clearTimeout(t);
+  }, [authState, view, q, folderFilter]);
+
+  // wiki-link resolver: slug (filename without .md) -> readable path
+  useEffect(() => {
+    const bySlug = new Map();
+    for (const p of pages) {
+      const slug = p.path.split("/").pop().replace(/\.md$/, "");
+      if (!bySlug.has(slug)) bySlug.set(slug, p.path);
+    }
+    setLinkResolver((slug) => bySlug.get(slug) ?? null);
+  }, [pages]);
+
+  const go = (v, p) => { setView(v); if (p !== undefined) setPath(p); };
+
+  if (authState === "loading") return <div className="flex h-svh items-center justify-center text-sm text-muted-foreground">Loading…</div>;
+  if (authState === "signed-out") return <SignInCard />;
+
+  const folders = [...new Set(pages.map((p) => folderOf(p.path)))].filter(Boolean).sort();
+  const filteredHits = folderFilter ? hits.filter((h) => folderOf(h.path) === folderFilter) : hits;
 
   return (
     <TooltipProvider>
       <SidebarProvider>
-        <Nav user={user} view={view} path={path} go={go} />
+        <Nav me={me} pages={pages} view={view} path={path} go={go} />
         <SidebarInset className="min-w-0">
           <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3">
             <SidebarTrigger />
-            <Input id="q" placeholder="Search what you can read (⌘K)" value={q} onChange={(e) => { setQ(e.target.value); setView("search"); }} className="max-w-md" />
-            <select aria-label="View as" className="ml-auto h-9 rounded-md border bg-card px-2 text-sm" value={user} onChange={(e) => { const u = e.target.value; setUser(u); setQ(""); if (!level(u, path)) setPath("company/eng/onboarding.md"); }}><option>alice</option><option>bob</option></select>
-            <Button variant="outline" size="icon" aria-label="Theme" onClick={() => setDark(!dark)}><Moon /></Button>
+            <Input id="q" placeholder="Search what you can read (Cmd K)" value={q} onChange={(e) => { setQ(e.target.value); setView("search"); }} className="max-w-md" />
+            <span className="ml-auto text-xs text-muted-foreground">{me.name}{me.admin ? " (admin)" : ""}</span>
+            <Button variant="outline" size="icon" aria-label="Theme" onClick={() => setDark(!dark)}>{dark ? <Sun /> : <Moon />}</Button>
+            <Button variant="outline" size="icon" aria-label="Sign out" onClick={async () => { await logout(); window.location.href = "/app/"; }}>
+              <LogOut />
+            </Button>
           </header>
-          {view === "graph" && <Graph key={user} user={user} dark={dark} onOpen={(p) => go("page", p)} />}
-          {view === "page" && <Page key={user + path} user={user} path={path} go={go} bump={() => setTick((t) => t + 1)} />}
-          {view === "search" && <IssueList1 heading="Search results" items={hits} filters={["all", "company", "personal"]} filter={filter} onFilter={setFilter} onOpen={(p) => go("page", p)} />}
-          {view === "proposals" && <IssueList1 heading="Waiting for review" items={waiting.map((p) => ({ path: p, title: title(p), snippet: `Proposed by ${proposals[p][0].by}` }))} filters={[]} onOpen={(p) => go("page", p)} />}
+          {view === "graph" && <Graph graph={graph} dark={dark} onOpen={(p) => go("page", p)} />}
+          {view === "page" && path && (
+            <Page
+              path={path}
+              go={go}
+              onRefreshPages={refreshPages}
+            />
+          )}
+          {view === "search" && (
+            <IssueList1
+              heading="Search results"
+              items={filteredHits.map((h) => ({ path: h.path, title: h.title || h.path, snippet: h.snippet }))}
+              filters={["", ...folders]}
+              filter={folderFilter}
+              onFilter={setFolderFilter}
+              onOpen={(p) => go("page", p)}
+            />
+          )}
+          {view === "proposals" && (
+            <IssueList1
+              heading="Waiting for review"
+              items={proposals.map((p) => ({ path: `${p.path}#proposal-${p.id}`, title: p.path, snippet: `Proposed by ${p.proposer}${p.reason ? `: ${p.reason}` : ""}` }))}
+              filters={[]}
+              onOpen={(key) => go("page", key.replace(/#proposal-\d+$/, ""))}
+            />
+          )}
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>
