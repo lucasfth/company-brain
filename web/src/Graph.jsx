@@ -189,7 +189,11 @@ export default function Graph({ graph, dark, onOpen }) {
       const id = view.standIn(path);
       const route = [];
       for (let l = view.up.get(id); l; l = view.up.get(l.source.id ?? l.source)) route.unshift(l);
-      const arrive = () => flash(view.nodes.get(id), kind);
+      // resolve again on arrival: a folder may have been opened meanwhile
+      const arrive = () => {
+        const now = shown.current, node = now?.nodes.get(now.standIn(path));
+        if (node) flash(node, kind);
+      };
       if (still) return arrive();
       // one dot, hop by hop from the hub to the page. A link has one particle
       // colour at a time, so writes set off after reads have passed.
