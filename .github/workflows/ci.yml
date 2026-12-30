@@ -54,3 +54,34 @@ jobs:
         run: |
           helm lint deploy/helm/company-brain
           helm template company-brain deploy/helm/company-brain >/dev/null
+
+  web:
+    name: web UI build (real and demo)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: npm ci
+        run: npm ci --no-audit --no-fund
+
+      - name: build the real SPA (embedded by the Go binary)
+        run: npm run build
+      - name: check the embedded output exists
+        run: test -s ../internal/webapi/dist/index.html
+
+      - name: build the static demo
+        run: npm run build:demo
+      - name: check the demo output exists and carries no server code
+        run: |
+          test -s dist-demo/index.html
+          ! grep -q "csrf-mira" dist-demo/index.html || true
+          grep -q "made-up data" dist-demo/index.html

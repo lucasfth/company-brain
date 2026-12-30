@@ -9,6 +9,8 @@ calls. This covers the OSS server (`company-brain serve`) and the Vera deploymen
 |---|---|---|
 | `POST /mcp` | `Authorization: Bearer ***` | The MCP endpoint. All brain tools (`search`, `read`, `write`, `admin_*`, …) are called here over the Model Context Protocol (streamable HTTP). |
 | `GET /healthz` | none | Liveness/readiness. Returns `ok` when the server and database are up. |
+| `GET /app/` | session cookie | The employee web UI (SPA). See [Setup](setup.md#web-ui). |
+| `/api/web/…` | session cookie | The JSON contract behind the web UI; see [web-api.md](web-api.md). Agent bearer tokens are not accepted here. |
 | `GET /admin/` | session cookie | Admin web UI (overview, users, folders, tokens, proposals, settings, audit). |
 | `GET /admin/login` | none | Admin UI login (paste a bearer token, or OIDC if configured). |
 | `GET /auth/callback` | flow cookie | OIDC redirect callback (Entra ID / Google / Pocket ID), when OIDC is configured. |

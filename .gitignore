@@ -5,4 +5,5 @@
 /.tools/
 .env.bak
 node_modules/
+/web/dist-demo/
 /internal/webapi/dist/
