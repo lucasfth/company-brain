@@ -1,4 +1,8 @@
 .git
 dist
+dist-demo
+web/dist-demo
+web/node_modules
 *.md
 !README.md
+internal/webapi/dist

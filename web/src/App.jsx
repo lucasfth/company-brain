@@ -13,6 +13,11 @@ import { DiffView } from "./diff";
 import { render, setLinkResolver } from "./markdown";
 import { ApiError, decideProposal, getGraph, getHistory, getMe, getPages, getPage, getProposals, logout, search, setCsrf, writePage } from "./api";
 
+const DEMO = typeof __DEMO__ !== "undefined" && __DEMO__;
+// The demo build swaps ./api for ./demo-api at build time (vite alias);
+// importing the demo helpers directly keeps both builds tree-shakeable.
+import { demoUsers, getDemoUser, setDemoUser } from "./demo-api";
+
 const folderOf = (p) => { const i = p.lastIndexOf("/"); return i === -1 ? "" : p.slice(0, i); };
 
 // Frame adapted from shadcnblocks Application Shell 1 (free block)
@@ -70,6 +75,7 @@ function Markdown({ text, onNav, baseFolder }) {
 
 function Page({ path, go, onRefreshPages }) {
   const [doc, setDoc] = useState(null);
+  const [olderContent, setOlderContent] = useState(null);
   const [history, setHistory] = useState([]);
   const [rev, setRev] = useState(null);
   const [edit, setEdit] = useState(null);
@@ -80,12 +86,21 @@ function Page({ path, go, onRefreshPages }) {
   const load = useCallback(async (r) => {
     setErr(null);
     try {
-      const [d, h, props] = await Promise.all([getPage(path, r), getHistory(path), getProposals()]);
+      // doc is always the latest revision (its rev is used for saves and
+      // restores); when an older revision is selected, its content is
+      // fetched separately for display via olderContent.
+      const [d, h, props] = await Promise.all([getPage(path), getHistory(path), getProposals()]);
+      const want = r ?? d.rev;
       setDoc(d);
       setHistory(h.revisions ?? []);
-      setRev(r ?? d.rev);
+      setRev(want);
       setProposalsForPath((props.proposals ?? []).filter((p) => p.path === path));
-      if (r === undefined || r === null) setRev(d.rev);
+      if (want !== d.rev) {
+        const old = await getPage(path, want);
+        setOlderContent(old.content);
+      } else {
+        setOlderContent(null);
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) setErr("This page does not exist or you cannot read it.");
       else if (e instanceof ApiError && e.status === 403) setErr(e.message);
@@ -96,8 +111,8 @@ function Page({ path, go, onRefreshPages }) {
   useEffect(() => { load(); }, [load]);
 
   const latest = history[0];
-  const viewing = rev === null ? null : history.find((h) => h.rev === rev);
   const shownText = doc?.content ?? "";
+  const viewedText = olderContent ?? shownText;
   const canWrite = doc?.can === "write";
   const canPropose = doc?.can === "propose";
 
@@ -121,6 +136,9 @@ function Page({ path, go, onRefreshPages }) {
     setErr(null);
     try {
       const target = await getPage(path, rev);
+      // The document being replaced is at doc.rev; the content comes from
+      // the older revision being restored. Send doc.rev so a concurrent
+      // edit still conflicts, per the contract's restore rule.
       const res = await writePage(path, target.content, doc.rev, `restored rev ${rev}`);
       setMsg(res.status === "written" ? `Restored as rev ${res.rev}.` : "Restore sent for review.");
       if (res.status === "written") { await load(); onRefreshPages(); }
@@ -188,11 +206,11 @@ function Page({ path, go, onRefreshPages }) {
           {older && (
             <Card className="my-3 block p-3">
               <p className="text-sm font-medium">Changes from rev {rev} to rev {latest.rev}</p>
-              <DiffView a={shownText} b={doc.content} />
+              <DiffView a={viewedText} b={shownText} />
               {canWrite && <Button size="sm" data-act="restore" onClick={restore}>Restore as new revision</Button>}
             </Card>
           )}
-          <Markdown text={shownText} onNav={(p) => go("page", p)} baseFolder={folderOf(path)} />
+          <Markdown text={viewedText} onNav={(p) => go("page", p)} baseFolder={folderOf(path)} />
           {latest && rev === latest.rev && doc.can !== "read" && (
             <Button className="mt-4" data-act="edit" onClick={() => { setEdit({ base: doc.rev, text: shownText, reason: "" }); setMsg(null); }}>
               {canWrite ? "Edit" : "Suggest an edit"}
@@ -216,6 +234,21 @@ function mergeText(mine, theirs) {
   return mine + (missing.length ? "\n" + missing.join("\n") : "");
 }
 
+function DemoBanner({ onSwitch }) {
+  if (!DEMO) return null;
+  return (
+    <div data-demo-banner className="flex flex-wrap items-center gap-3 border-b bg-muted px-4 py-2 text-xs text-muted-foreground">
+      <span>Demo with made-up data. No server; everything resets on reload.</span>
+      <span className="ml-auto flex items-center gap-1">
+        <span>View as</span>
+        <select aria-label="Demo user" data-demo-user value={getDemoUser()} onChange={(e) => { setDemoUser(e.target.value); onSwitch(); }} className="h-7 rounded-md border bg-card px-1.5 text-xs">
+          {demoUsers.map((u) => <option key={u} value={u}>{u}</option>)}
+        </select>
+      </span>
+    </div>
+  );
+}
+
 export default function App() {
   const [me, setMe] = useState(null);
   const [authState, setAuthState] = useState("loading"); // loading | signed-out | signed-in
@@ -228,6 +261,7 @@ export default function App() {
   const [hits, setHits] = useState([]);
   const [folderFilter, setFolderFilter] = useState("");
   const [proposals, setProposals] = useState([]);
+  const [demoNonce, setDemoNonce] = useState(0);
 
   useEffect(() => { document.documentElement.classList.toggle("dark", dark); }, [dark]);
   useEffect(() => {
@@ -261,7 +295,7 @@ export default function App() {
     if (authState !== "signed-in") return;
     refreshPages();
     getGraph().then(setGraph).catch(() => setGraph({ nodes: [], links: [] }));
-  }, [authState, refreshPages]);
+  }, [authState, refreshPages, demoNonce]);
 
   useEffect(() => {
     if (authState === "signed-in" && view === "proposals") getProposals().then((r) => setProposals(r.proposals ?? [])).catch(() => setProposals([]));
@@ -287,6 +321,15 @@ export default function App() {
 
   const go = (v, p) => { setView(v); if (p !== undefined) setPath(p); };
 
+  // demo user switch: re-boot so pages, graph and search all change. The
+  // mock's csrf token changes with the user, so boot() must run after
+  // setDemoUser; the nonce forces the data effects to re-run.
+  const switchDemoUser = useCallback(() => {
+    setPath(null); setQ(""); setHits([]); setView("graph");
+    setDemoNonce((n) => n + 1);
+    boot();
+  }, [boot]);
+
   if (authState === "loading") return <div className="flex h-svh items-center justify-center text-sm text-muted-foreground">Loading…</div>;
   if (authState === "signed-out") return <SignInCard />;
 
@@ -298,14 +341,17 @@ export default function App() {
       <SidebarProvider>
         <Nav me={me} pages={pages} view={view} path={path} go={go} />
         <SidebarInset className="min-w-0">
+          <DemoBanner onSwitch={switchDemoUser} />
           <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3">
             <SidebarTrigger />
             <Input id="q" placeholder="Search what you can read (Cmd K)" value={q} onChange={(e) => { setQ(e.target.value); setView("search"); }} className="max-w-md" />
             <span className="ml-auto text-xs text-muted-foreground">{me.name}{me.admin ? " (admin)" : ""}</span>
             <Button variant="outline" size="icon" aria-label="Theme" onClick={() => setDark(!dark)}>{dark ? <Sun /> : <Moon />}</Button>
-            <Button variant="outline" size="icon" aria-label="Sign out" onClick={async () => { await logout(); window.location.href = "/app/"; }}>
-              <LogOut />
-            </Button>
+            {!DEMO && (
+              <Button variant="outline" size="icon" aria-label="Sign out" onClick={async () => { await logout(); window.location.href = "/app/"; }}>
+                <LogOut />
+              </Button>
+            )}
           </header>
           {view === "graph" && <Graph graph={graph} dark={dark} onOpen={(p) => go("page", p)} />}
           {view === "page" && path && (

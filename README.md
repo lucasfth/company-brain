@@ -14,6 +14,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#skills">Skills</a> ·
   <a href="docs/setup.md">Setup</a> ·
+  <a href="https://lucasfth.github.io/company-brain/">Demo</a> ·
   <a href="AGENTS.md">Agents</a>
 </p>
 
@@ -50,6 +51,10 @@ docker compose run --rm brain bootstrap -tenant acme -name "Acme ApS" -admin ali
 
 Point the client at `http://localhost:8080/mcp` with the token as a bearer header. Use TLS outside localhost. Docker, Helm, bare metal and Azure are in [Deploy](docs/setup.md#deploy).
 
+## Web UI
+
+Employees read and edit the brain in a browser at `http://localhost:8080/app/`, signed in with OIDC (Pocket ID, Entra ID or Google). Browse, search, history, diff, restore, proposals and a 2D/3D link graph, all bound by the same folder permissions as the MCP tools. A static demo with made-up data, no server needed: <https://lucasfth.github.io/company-brain/>. Setup and the API contract are in [Setup](docs/setup.md#web-ui) and [docs/web-api.md](docs/web-api.md).
+
 ## Skills
 
 Skills are ordinary documents, not a new tool or a new login. Call `whoami` to learn your own folder. Find a skill with `search` or `list` (`folder`, not a prefix) and `read` it before following or editing it. Edit with `write` and the `expected_rev` you just read. A new skill is `write` with `expected_rev` 0. When someone says save this as a skill, write `skills/<name>.md` if it is shared, or `personal/<you>/skills/<name>.md` if it is yours. Do not put secrets or personal data in `skills/`.
@@ -63,10 +68,11 @@ write        path=skills/release.md expected_rev=0 content="---\ntitle: Release\
 
 | Guide | Use it for |
 |---|---|
-| [Setup](docs/setup.md) | Deploy, tools, permissions, search, the Dreamer, backups, OIDC |
+| [Setup](docs/setup.md) | Deploy, tools, permissions, search, the Dreamer, backups, OIDC, the web UI |
 | [AGENTS.md](AGENTS.md) | How an agent should use the brain |
 | [Contributing](CONTRIBUTING.md) | Local development and pull requests |
 | [API access](docs/api-access.md) | HTTP access outside MCP |
+| [Web API contract](docs/web-api.md) | The JSON contract behind the browser app |
 
 ## License
 

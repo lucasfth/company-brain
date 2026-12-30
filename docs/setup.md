@@ -442,6 +442,57 @@ session outlives its login token for up to 12 hours, or until logout.
 Every page change writes an audit row. Read-only users and groups can still use the
 MCP tools; the UI is for admins.
 
+## Web UI
+
+Employees read and edit the brain in a browser at `/app/`, a single-page app served
+by the same binary. Sign-in is the OIDC session cookie (`GET /auth/login`); without
+one the app shows a sign-in screen. The contract it speaks is fixed in
+[docs/web-api.md](web-api.md).
+
+What it does:
+
+- **Browse** every page you can read, grouped by folder in the sidebar.
+- **Search** across readable pages, with a folder filter.
+- **Read history** per page, view any revision, diff it against the latest, and
+  restore an older revision as a new one.
+- **Edit** if you have write; **propose** if you only have propose. Someone with
+  write accepts or rejects proposals from the page or the Proposals view. A
+  revision conflict (409) keeps your text and offers to merge the latest in.
+- **Graph** of pages and their links, 2D or 3D (3D needs WebGL2; the app falls
+  back to 2D without it).
+
+Permissions are the server's: hidden pages are absent from the sidebar, search
+and graph, never greyed out.
+
+### Demo
+
+A static demo with made-up data runs without a server:
+
+```sh
+cd web
+npm ci
+npm run build:demo   # writes web/dist-demo (relative base, in-memory mock)
+npx vite preview --outDir dist-demo
+```
+
+Open the printed URL. The banner says it is a demo; the "View as" selector
+switches between two sample users with different permissions, and a reload
+resets everything. The demo build swaps the API module for an in-browser mock
+of the contract; the real build (`npm run build`) never includes it.
+
+Public demo: <https://lucasfth.github.io/company-brain/>.
+
+### Building the SPA locally
+
+```sh
+cd web
+npm ci
+npm run build        # writes ../internal/webapi/dist, embedded by the Go binary
+```
+
+The output is not committed; `go build` and the Docker image build it (see the
+Dockerfile node stage). Go 1.27+ and Node 22+ are needed to build from source.
+
 ## Roadmap
 
 - [x] Hybrid search: multilingual embeddings in pgvector + reciprocal rank fusion
