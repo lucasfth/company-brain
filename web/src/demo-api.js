@@ -204,7 +204,7 @@ export const simulatedActivity = true;
 let tick = 0;
 export function getActivity(after) {
   const paths = readable(currentUser);
-  const events = after < 0 ? [] : [{ kind: ++tick % 3 ? "read" : "write", path: paths[(tick * 7) % paths.length] }];
+  const events = after < 0 ? [] : [{ id: tick + 1, kind: ++tick % 3 ? "read" : "write", path: paths[(tick * 7) % paths.length] }];
   return Promise.resolve({ events, cursor: tick });
 }
 

@@ -21,5 +21,6 @@ No emojis anywhere in UI, code or docs. Icons only (lucide).
 
 Reads and writes logged after cursor `N`, oldest first, only for pages the
 caller may read. No actor is returned. Omit `after` to get the current cursor.
+Events from the last few seconds can be returned again; drop repeats by `id`.
 
-    {"events": [{"kind": "read", "path": "company/handbook.md"}], "cursor": 42}
+    {"events": [{"id": 43, "kind": "read", "path": "company/handbook.md"}], "cursor": 42}
