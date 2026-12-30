@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LogOut, Moon, Network, Search, GitPullRequest, Sun } from "lucide-react";
 import { SignInCard } from "@/components/sign-in-card";
 import { Timeline9 } from "@/components/timeline9";
@@ -43,6 +43,16 @@ function Nav({ tree, view, path, go }) {
   );
 }
 
+// resolvePath applies "." and ".." to a relative link; null if it leaves the root.
+function resolvePath(base, href) {
+  const out = base ? base.split("/") : [];
+  for (const part of href.split("/")) {
+    if (part === "..") { if (!out.length) return null; out.pop(); }
+    else if (part && part !== ".") out.push(part);
+  }
+  return out.join("/");
+}
+
 function Markdown({ text, onNav, baseFolder }) {
   return <div className="md" onClick={(e) => {
     const w = e.target.dataset?.w;
@@ -50,8 +60,8 @@ function Markdown({ text, onNav, baseFolder }) {
     if (w) onNav(w);
     else if (h) {
       // relative .md links: resolve against the current page's folder.
-      const target = (baseFolder ? baseFolder + "/" : "") + h.replace(/^\.\//, "");
-      onNav(target);
+      const target = resolvePath(baseFolder, h);
+      if (target) onNav(target);
     }
   }} dangerouslySetInnerHTML={{ __html: render(text) }} />;
 }
@@ -66,7 +76,11 @@ function Page({ path, go, onRefreshPages }) {
   const [err, setErr] = useState(null);
   const [proposalsForPath, setProposalsForPath] = useState([]);
 
+  const latestLoad = useRef(0);
+  const [saving, setSaving] = useState(false);
+
   const load = useCallback(async (r) => {
+    const n = ++latestLoad.current;
     setErr(null);
     try {
       // doc is always the latest revision (its rev is used for saves and
@@ -74,6 +88,7 @@ function Page({ path, go, onRefreshPages }) {
       // fetched separately for display via olderContent.
       const missing = (e) => { if (e instanceof ApiError && e.status === 404) return null; throw e; };
       const [found, h, props] = await Promise.all([getPage(path).catch(missing), getHistory(path).catch(missing), getProposals()]);
+      if (n !== latestLoad.current) return;
       const mine = (props.proposals ?? []).filter((p) => p.path === path);
       if (!found && !mine.length) throw new ApiError(404, "not found");
       // A proposed new page has no document yet: diff against an empty one.
@@ -85,11 +100,13 @@ function Page({ path, go, onRefreshPages }) {
       setProposalsForPath(mine);
       if (want !== d.rev) {
         const old = await getPage(path, want);
+        if (n !== latestLoad.current) return;
         setOlderContent(old.content);
       } else {
         setOlderContent(null);
       }
     } catch (e) {
+      if (n !== latestLoad.current) return;
       if (e instanceof ApiError && e.status === 404) setErr("This page does not exist or you cannot read it.");
       else if (e instanceof ApiError && e.status === 403) setErr(e.message);
       else setErr(e.message || String(e));
@@ -106,6 +123,7 @@ function Page({ path, go, onRefreshPages }) {
 
   const save = async () => {
     setErr(null);
+    setSaving(true);
     try {
       const reason = edit.reason || "";
       const res = await writePage(path, edit.text, edit.base, reason);
@@ -116,7 +134,7 @@ function Page({ path, go, onRefreshPages }) {
       if (e instanceof ApiError && e.status === 409) {
         setMsg({ conflict: true, currentRev: e.currentRev });
       } else setErr(e.message || String(e));
-    }
+    } finally { setSaving(false); }
   };
 
   const restore = async () => {
@@ -137,6 +155,7 @@ function Page({ path, go, onRefreshPages }) {
     try {
       const res = await decideProposal(p.id, accept, "");
       setMsg(res.status === "written" ? "Accepted." : "Decision recorded.");
+      if (!accept && doc.rev === 0 && proposalsForPath.length === 1) { go("proposals"); return; }
       await load();
       onRefreshPages();
     } catch (e) { setErr(e.message || String(e)); }
@@ -182,12 +201,12 @@ function Page({ path, go, onRefreshPages }) {
         ))}
         {edit ? (
           <div className="mt-3 grid gap-3 xl:grid-cols-2">
-            <textarea aria-label="Markdown" className="h-80 rounded-lg border bg-card p-3 font-mono text-sm" value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} />
+            <textarea aria-label="Markdown" className="h-80 rounded-lg border bg-card p-3 font-mono text-sm" value={edit.text} readOnly={saving} onChange={(e) => setEdit({ ...edit, text: e.target.value })} />
             <Markdown text={edit.text} onNav={(p) => go("page", p)} baseFolder={folderOf(path)} />
             <div className="flex flex-wrap items-center gap-2 xl:col-span-2">
-              <Input aria-label="Reason" placeholder="Reason (optional)" className="max-w-xs" value={edit.reason} onChange={(e) => setEdit({ ...edit, reason: e.target.value })} />
-              <Button data-act="save" onClick={save}>{canWrite ? "Save" : "Propose change"}</Button>
-              <Button variant="outline" data-act="cancel" onClick={() => { setEdit(null); setMsg(null); }}>Cancel</Button>
+              <Input aria-label="Reason" placeholder="Reason (optional)" className="max-w-xs" value={edit.reason} readOnly={saving} onChange={(e) => setEdit({ ...edit, reason: e.target.value })} />
+              <Button data-act="save" disabled={saving} onClick={save}>{canWrite ? "Save" : "Propose change"}</Button>
+              <Button variant="outline" data-act="cancel" disabled={saving} onClick={() => { setEdit(null); setMsg(null); }}>Cancel</Button>
             </div>
           </div>
         ) : (<>
@@ -291,10 +310,12 @@ export default function App() {
 
   useEffect(() => {
     if (authState !== "signed-in" || view !== "search" || !q.trim()) { setHits([]); return; }
+    let stale = false;
     const t = setTimeout(() => {
-      search(q, folderFilter).then((r) => setHits(r.hits ?? [])).catch(() => setHits([]));
+      const show = (found) => { if (!stale) setHits(found); };
+      search(q, folderFilter).then((r) => show(r.hits ?? [])).catch(() => show([]));
     }, 200);
-    return () => clearTimeout(t);
+    return () => { stale = true; clearTimeout(t); };
   }, [authState, view, q, folderFilter]);
 
   // wiki-link resolver: slug (filename without .md) -> readable path
