@@ -24,6 +24,7 @@ log("no sign-in step (Pocket ID button count, expect 0):", await page.locator("t
 log("app shown, sidebar visible:", await page.locator("[data-page]").first().isVisible());
 
 const pageList = async () => (await page.locator("[data-page]").allTextContents());
+for (const shut = page.locator("[data-folder][aria-expanded=false]"); await shut.count();) await shut.first().click();
 const miraPages = await pageList();
 log("mira sidebar pages:", miraPages.length);
 
@@ -53,6 +54,7 @@ log("after restore, err card:", await page.locator("article >> text=does not exi
 // switch demo user to jonas
 await page.selectOption("[data-demo-user]", "jonas");
 await page.waitForTimeout(500);
+for (const shut = page.locator("[data-folder][aria-expanded=false]"); await shut.count();) await shut.first().click();
 const jonasPages = await pageList();
 log("jonas sidebar pages:", jonasPages.length, JSON.stringify(jonasPages));
 log("jonas hidden personal/mira pages:", jonasPages.filter((p) => p.includes("Ideas") || p.includes("Todo")).length === 0);
@@ -103,13 +105,13 @@ log("jonas search 'tailnet' hits (vpn page, expect >=1):", await page.locator("[
 await page.click("[data-nav='graph']");
 await page.waitForTimeout(800);
 log("graph mode buttons:", await page.locator("[data-mode]").count());
-log("jonas graph folder list:", (await page.textContent("[data-collapse]")).length > 0);
+log("graph canvas drawn:", await page.locator("canvas").count() > 0);
 
 // reload resets everything
 await page.reload();
 await page.waitForSelector("[data-demo-banner]");
 log("after reload, default user:", await page.inputValue("[data-demo-user]"));
-log("after reload, default pages count:", (await page.locator("[data-page]").count()));
+log("after reload, top folders:", await page.locator("[data-folder]").count());
 
 log("page errors:", errors.length ? errors : "none");
 await browser.close();

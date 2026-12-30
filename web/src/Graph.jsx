@@ -1,151 +1,178 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ForceGraph2D from "force-graph";
 import ForceGraph3D from "3d-force-graph";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { ancestors, buildTree, subfolders } from "./tree";
 
-const palette = ["#8839ef", "#1e66f5", "#179299", "#40a02b", "#df8e1d", "#e64553"];
-const folderColor = (f) => {
+const palette = ["#8839ef", "#1e66f5", "#179299", "#40a02b", "#df8e1d", "#e64553", "#ea76cb", "#04a5e5"];
+const PER_FOLDER = 120;
+const groupOf = (path) => path.split("/").slice(0, 2).join("/");
+const colorOf = (path) => {
   let h = 0;
-  for (let i = 0; i < f.length; i++) h = (h * 31 + f.charCodeAt(i)) >>> 0;
+  for (const c of groupOf(path)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return palette[h % palette.length];
 };
-const folderOf = (p) => { const i = p.lastIndexOf("/"); return i === -1 ? "" : p.slice(0, i); };
+// force-graph renders labels as HTML; titles come from page content.
+const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const endOf = (e) => (typeof e === "object" ? e.path ?? e.id : e);
+
+// What is drawn: a hub, every folder whose parent is open, and pages of open folders.
+function view(tree, open, pages, links) {
+  const nodes = [{ id: "", name: "Company Brain", kind: "root", size: 40 }];
+  const edges = [];
+  const shownAs = new Map(); // page path -> id of the node that stands for it
+  const walk = (dir) => {
+    for (const f of subfolders(dir)) {
+      nodes.push({ id: f.path, name: f.name, kind: "folder", count: f.count, open: open.has(f.path), size: 4 + Math.sqrt(f.count) });
+      edges.push({ source: dir.path, target: f.path, tree: true });
+      if (open.has(f.path)) walk(f);
+    }
+    for (const p of dir.pages.slice(0, PER_FOLDER)) {
+      nodes.push({ id: p.path, name: p.title, kind: "page", size: 2 });
+      edges.push({ source: dir.path, target: p.path, tree: true });
+      shownAs.set(p.path, p.path);
+    }
+  };
+  walk(tree);
+  const ids = new Set(nodes.map((n) => n.id));
+  const standIn = (path) => shownAs.get(path) ?? ancestors(path).reverse().find((a) => ids.has(a));
+  const seen = new Set();
+  for (const l of links) {
+    const s = standIn(endOf(l.source)), t = standIn(endOf(l.target));
+    if (s === undefined || t === undefined || s === t || seen.has(`${s}|${t}`)) continue;
+    seen.add(`${s}|${t}`);
+    edges.push({ source: s, target: t });
+  }
+  return { nodes, links: edges };
+}
 
 export default function Graph({ graph, dark, onOpen }) {
-  const box = useRef(null), fg = useRef(null);
-  const [mode, setMode] = useState(() => (typeof document !== "undefined" && document.createElement("canvas").getContext("webgl2") ? "3D" : "2D"));
-  const [off, setOff] = useState([]);
-  const [collapsed, setCollapsed] = useState([]);
+  const box = useRef(null), fg = useRef(null), memo = useRef(new Map()), style = useRef({});
+  const [mode, setMode] = useState("2D");
+  const [open, setOpen] = useState(() => new Set(["company", "personal"]));
   const [picked, setPicked] = useState(null);
   const [q, setQ] = useState("");
   const [failed, setFailed] = useState(false);
 
-  const nodes = graph?.nodes ?? [];
-  const links = graph?.links ?? [];
-  const folders = [...new Set(nodes.map((n) => folderOf(n.path)))].sort();
-  const titleOf = (id) => nodes.find((n) => n.id === id)?.title ?? id;
+  const pages = useMemo(() => graph?.nodes ?? [], [graph]);
+  const links = useMemo(() => graph?.links ?? [], [graph]);
+  const tree = useMemo(() => buildTree(pages), [pages]);
+  const titles = useMemo(() => new Map(pages.map((p) => [p.path, p.title])), [pages]);
+  style.current = { dark, picked, find: q.trim().toLowerCase() };
 
-  const fit = (g = fg.current) => {
-    if (!g) return;
-    g.zoomToFit(mode === "3D" ? 0 : 400, 30);
-    if (mode === "3D") {
-      const c = g.camera().position;
-      g.cameraPosition({ x: c.x * 0.6, y: c.y * 0.6, z: c.z * 0.6 }, { x: 0, y: 0, z: 0 }, 500);
-    }
+  const toggle = (id) => setOpen((s) => {
+    const next = new Set(s);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  const reveal = (path) => {
+    setOpen((s) => new Set([...s, ...ancestors(path)]));
+    setPicked(path);
   };
 
+  // one graph instance per mode; data and colours are updated in place
   useEffect(() => {
-    const visible = nodes.filter((n) => !off.includes(folderOf(n.path)));
-    const idOf = (n) => (collapsed.includes(folderOf(n.path)) ? folderOf(n.path) : n.path);
-    const byId = new Map();
-    for (const n of visible) {
-      const id = idOf(n);
-      const existing = byId.get(id);
-      if (existing) existing.size += 2;
-      else byId.set(id, { id, name: id === n.path ? n.title : `${folderOf(n.path)} (${visible.filter((x) => idOf(x) === id).length})`, f: folderOf(n.path), size: id === n.path ? 2 : 14 });
-    }
-    const visIds = new Set(visible.map(idOf));
-    const edges = [];
-    const seen = new Set();
-    for (const l of links) {
-      const s = typeof l.source === "object" ? l.source.path : l.source;
-      const t = typeof l.target === "object" ? l.target.path : l.target;
-      const key = `${s}|${t}`;
-      if (visIds.has(s) && visIds.has(t) && idOf({ path: s }) !== idOf({ path: t }) && !seen.has(key)) {
-        seen.add(key);
-        edges.push({ source: idOf({ path: s }), target: idOf({ path: t }) });
-      }
-    }
     const el = box.current;
-    el.innerHTML = "";
-    const find = q.toLowerCase();
-    const lit = (n) => !find || n.name.toLowerCase().includes(find);
     let g;
     try {
       g = mode === "3D" ? new ForceGraph3D(el, { controlType: "orbit" }) : new ForceGraph2D(el);
     } catch { setFailed(true); return; }
     setFailed(false);
-    g.width(el.clientWidth).height(el.clientHeight).backgroundColor(dark ? "#181825" : "#e6e9ef")
-      .nodeLabel("name").nodeVal("size").linkColor(() => (dark ? "#6c7086" : "#8c8fa1"))
+    const lit = (n) => !style.current.find || n.name.toLowerCase().includes(style.current.find);
+    const fill = (n) => (n.id === style.current.picked ? "#fe640b" : !lit(n) ? "#88888855" : n.kind === "root" ? (style.current.dark ? "#cdd6f4" : "#4c4f69") : colorOf(n.id));
+    g.width(el.clientWidth).height(el.clientHeight).nodeVal("size")
+      .nodeLabel((n) => escapeHtml(n.kind === "folder" ? `${n.id} (${n.count})` : n.name))
+      .linkColor((l) => (l.tree ? (style.current.dark ? "#585b70" : "#bcc0cc") : "#fe640b"))
+      .linkWidth((l) => (l.tree ? 1 : mode === "3D" ? 0.6 : 1.5))
       .onNodeClick((n) => {
-        setPicked(n.id);
-        if (mode === "2D") g.centerAt(n.x, n.y, 500);
-        else { const r = 1 + 120 / Math.hypot(n.x || 1, n.y || 1, n.z || 1); g.cameraPosition({ x: n.x * r, y: n.y * r, z: n.z * r }, n, 700); }
+        if (n.kind === "page") setPicked(n.id);
+        else if (n.kind === "folder") { setPicked(n.id); toggle(n.id); }
       });
-    if (mode === "3D") g.nodeColor((n) => (n.id === picked ? "#fe640b" : lit(n) ? folderColor(n.f) : "#777777")).nodeOpacity(0.95).linkOpacity(0.55).showNavInfo(false);
-    else g.nodeCanvasObject((n, ctx, k) => {
+    if (mode === "3D") g.nodeColor(fill).nodeOpacity(0.95).linkOpacity(0.6).showNavInfo(false);
+    else g.nodeCanvasObjectMode(() => "replace").nodeCanvasObject((n, ctx, k) => {
       const r = Math.sqrt(n.size) * 2;
-      ctx.globalAlpha = lit(n) ? 1 : 0.2;
-      ctx.fillStyle = n.id === picked ? "#fe640b" : folderColor(n.f);
+      ctx.fillStyle = fill(n);
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 7); ctx.fill();
-      ctx.font = `${11 / k}px system-ui`; ctx.textAlign = "center";
-      ctx.fillStyle = dark ? "#cdd6f4" : "#4c4f69";
-      ctx.fillText(n.name, n.x, n.y + r + 11 / k);
-      ctx.globalAlpha = 1;
+      if (n.kind === "page" && k < 1.6 && n.id !== style.current.picked) return;
+      ctx.font = `${n.kind === "page" ? "" : "600 "}${12 / k}px system-ui`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = style.current.dark ? "#cdd6f4" : "#4c4f69";
+      const name = n.name.length > 32 ? `${n.name.slice(0, 30)}…` : n.name;
+      ctx.fillText(n.kind === "folder" ? `${name} ${n.count}` : name, n.x, n.y + r + 12 / k);
     }).autoPauseRedraw(false);
-    g.graphData({ nodes: [...byId.values()], links: edges });
-    let fitted = false;
-    g.cooldownTicks(120).onEngineStop(() => { if (!fitted) { fitted = true; fit(g); } });
+    g.d3Force("charge").strength(-260);
+    g.d3Force("link").distance((l) => (l.tree ? 55 : 120)).strength((l) => (l.tree ? 0.8 : 0.02));
     fg.current = g;
     const ro = new ResizeObserver(() => g.width(el.clientWidth).height(el.clientHeight));
     ro.observe(el);
-    return () => { ro.disconnect(); g._destructor(); el.innerHTML = ""; };
-  }, [mode, dark, nodes, links, off.join(), collapsed.join(), picked]);
+    return () => { ro.disconnect(); g._destructor(); el.innerHTML = ""; fg.current = null; };
+  }, [mode]);
 
-  useEffect(() => { if (mode === "3D" && fg.current) fg.current.refresh(); }, [q]);
+  useEffect(() => {
+    const g = fg.current;
+    if (!g) return;
+    const data = view(tree, open, pages, links);
+    // reuse node objects so opening a folder does not reshuffle the rest
+    data.nodes = data.nodes.map((n) => {
+      const parent = memo.current.get(n.id.slice(0, Math.max(n.id.lastIndexOf("/"), 0)));
+      const old = memo.current.get(n.id) ?? (parent?.x === undefined ? {} : { x: parent.x + Math.random() * 20 - 10, y: parent.y + Math.random() * 20 - 10 });
+      const next = Object.assign(old, n);
+      memo.current.set(n.id, next);
+      return next;
+    });
+    g.graphData(data).cooldownTicks(200);
+    // the layout keeps moving for a few seconds: fit early, then once it settles
+    const fit = () => g.zoomToFit(400, 60);
+    const timers = [700, 2000, 4000].map((ms) => setTimeout(fit, ms));
+    return () => timers.forEach(clearTimeout);
+  }, [mode, tree, open, pages, links]);
 
-  const toggle = (list, set, f) => set(list.includes(f) ? list.filter((x) => x !== f) : [...list, f]);
-  const pageNode = picked && nodes.some((n) => n.path === picked) ? picked : null;
-  const outgoing = pageNode ? links.filter((l) => (l.source === pageNode)).map((l) => l.target) : [];
-  const incoming = pageNode ? links.filter((l) => l.target === pageNode).map((l) => l.source) : [];
-  const linkList = (label, list) => (
+  useEffect(() => {
+    const g = fg.current;
+    if (!g) return;
+    g.backgroundColor(dark ? "#181825" : "#eff1f5");
+    if (mode === "3D") g.refresh();
+  }, [mode, dark, picked, q]);
+
+  const isPage = picked !== null && titles.has(picked);
+  const hits = q.trim() ? pages.filter((p) => p.title.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8) : [];
+  const linkList = (label, list) => list.length > 0 && (
     <div>
       <p className="mt-3 text-xs font-semibold text-muted-foreground uppercase">{label}</p>
-      {list.map((p) => (
-        <button key={p} className="block text-sm text-primary" onClick={() => setPicked(p)}>{titleOf(p)}</button>
-      ))}
+      {list.map((p) => <button key={p} className="block text-left text-sm text-primary" onClick={() => reveal(p)}>{titles.get(p) ?? p}</button>)}
     </div>
   );
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[220px_minmax(0,1fr)_260px]">
-      <Card className="gap-2 p-3">
-        <Input aria-label="Find in graph" placeholder="Find a node" value={q} onChange={(e) => setQ(e.target.value)} />
+    <div className="relative min-h-[70svh] flex-1 overflow-hidden">
+      <div ref={box} className="absolute inset-0" />
+      {failed && <p className="relative p-4">WebGL is unavailable here. Switch to 2D.</p>}
+      <div className="absolute top-3 left-3 flex w-72 max-w-[calc(100%-1.5rem)] flex-col gap-2">
         <div className="flex gap-2">
-          {["2D", "3D"].map((m) => (
-            <Button key={m} data-mode={m} size="sm" variant={mode === m ? "default" : "outline"} className="flex-1" onClick={() => setMode(m)}>{m}</Button>
-          ))}
-          <Button size="sm" variant="outline" onClick={() => fit()}>Fit</Button>
+          <Input aria-label="Find in graph" placeholder="Find a page" value={q} onChange={(e) => setQ(e.target.value)} className="bg-background" />
+          {["2D", "3D"].map((m) => <Button key={m} data-mode={m} size="sm" variant={mode === m ? "default" : "outline"} onClick={() => setMode(m)}>{m}</Button>)}
+          <Button size="sm" variant="outline" onClick={() => fg.current?.zoomToFit(400, 50)}>Fit</Button>
         </div>
-        {folders.map((f) => (
-          <div key={f} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" aria-label={`Show ${f}`} checked={!off.includes(f)} onChange={() => toggle(off, setOff, f)} />
-            <span className="size-2.5 shrink-0 rounded-full" style={{ background: folderColor(f) }} />
-            <span className="truncate">{f}</span>
-            <button data-collapse={f} className="ml-auto text-xs text-primary" onClick={() => toggle(collapsed, setCollapsed, f)}>
-              {collapsed.includes(f) ? "expand" : "collapse"}
-            </button>
-          </div>
-        ))}
-      </Card>
-      <div className="relative h-[60svh] overflow-hidden rounded-xl border lg:h-auto">
-        <div ref={box} className="absolute inset-0" />
-        {failed && <p className="relative p-4">WebGL is unavailable here. Switch to 2D.</p>}
-        <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-muted-foreground">
-          {mode === "3D" ? "Drag to rotate · scroll or pinch to zoom" : "Drag to pan · scroll or pinch to zoom"}
-        </p>
+        {hits.length > 0 && (
+          <Card className="gap-1 p-2">
+            {hits.map((p) => <button key={p.path} className="truncate text-left text-sm" title={p.path} onClick={() => { reveal(p.path); setQ(""); }}>{p.title}</button>)}
+          </Card>
+        )}
       </div>
-      <Card className="gap-0 overflow-auto p-4">
-        {pageNode ? (<>
-          <p className="text-sm font-medium">{titleOf(pageNode)}</p>
-          <p className="text-xs text-muted-foreground">{pageNode}</p>
-          {linkList("Links to", outgoing)}
-          {linkList("Linked from", incoming)}
-          <Button className="mt-4" onClick={() => onOpen(pageNode)}>Open page and history</Button>
-        </>) : <p className="text-sm text-muted-foreground">Click a node to select it.</p>}
-      </Card>
+      {isPage && (
+        <Card className="absolute top-3 right-3 max-h-[calc(100%-1.5rem)] w-64 gap-0 overflow-auto p-4">
+          <Button variant="ghost" size="icon" aria-label="Close" className="absolute top-1 right-1" onClick={() => setPicked(null)}><X /></Button>
+          <p className="pr-6 text-sm font-medium">{titles.get(picked)}</p>
+          <p className="text-xs break-all text-muted-foreground">{picked}</p>
+          {linkList("Links to", links.filter((l) => endOf(l.source) === picked).map((l) => endOf(l.target)))}
+          {linkList("Linked from", links.filter((l) => endOf(l.target) === picked).map((l) => endOf(l.source)))}
+          <Button className="mt-4" onClick={() => onOpen(picked)}>Open page and history</Button>
+        </Card>
+      )}
+      <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-muted-foreground">Click a folder to open or close it. Orange lines are links between pages.</p>
     </div>
   );
 }
