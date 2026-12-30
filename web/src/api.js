@@ -47,6 +47,8 @@ export const getPage = (path, rev) => request("GET", `/page?path=${encodeURIComp
 export const getHistory = (path) => request("GET", `/history?path=${encodeURIComponent(path)}`);
 export const search = (q, folder) => request("GET", `/search?q=${encodeURIComponent(q)}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`);
 export const getGraph = () => request("GET", "/graph");
+export const getActivity = (after) => request("GET", `/activity?after=${after}`);
+export const simulatedActivity = false;
 export const writePage = (path, content, expectedRev, reason) => request("POST", "/page", { path, content, expected_rev: expectedRev, reason });
 export const getProposals = () => request("GET", "/proposals");
 export const decideProposal = (id, accept, note) => request("POST", "/proposals/decide", { id, accept, note });

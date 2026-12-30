@@ -16,3 +16,10 @@ POST /api/web/proposals/decide {"id","accept","note"}  store.WriteResult
 Restore = POST /page with the old content and current expected_rev.
 Logout = POST /auth/logout.
 No emojis anywhere in UI, code or docs. Icons only (lucide).
+
+## GET /activity?after=N
+
+Reads and writes logged after cursor `N`, oldest first, only for pages the
+caller may read. No actor is returned. Omit `after` to get the current cursor.
+
+    {"events": [{"kind": "read", "path": "company/handbook.md"}], "cursor": 42}

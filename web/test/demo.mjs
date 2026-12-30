@@ -122,6 +122,15 @@ await page.waitForSelector("[data-demo-banner]");
 log("after reload, default user:", await page.inputValue("[data-demo-user]"));
 log("after reload, top folders:", await page.locator("[data-folder]").count());
 
+// activity: the demo simulates a read or write every few seconds
+await page.click("[data-nav='graph']");
+for (const m of ["2D", "3D"]) {
+  await page.click(`[data-mode='${m}']`);
+  await page.waitForTimeout(8000);
+  await page.screenshot({ path: `${process.env.SHOTS ?? "/tmp"}/activity-${m}.png` });
+  log(`activity ${m} errors:`, errors.length);
+}
+log("simulated label:", await page.locator("text=simulated in this demo").count());
 log("page errors:", errors.length ? errors : "none");
 await browser.close();
 server.close();

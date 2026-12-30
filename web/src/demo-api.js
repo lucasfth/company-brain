@@ -199,6 +199,15 @@ export function getGraph() {
   return Promise.resolve({ nodes, links });
 }
 
+// The demo has no other users, so reads and writes are made up (and labelled so).
+export const simulatedActivity = true;
+let tick = 0;
+export function getActivity(after) {
+  const paths = readable(currentUser);
+  const events = after < 0 ? [] : [{ kind: ++tick % 3 ? "read" : "write", path: paths[(tick * 7) % paths.length] }];
+  return Promise.resolve({ events, cursor: tick });
+}
+
 export function writePage(path, content, expectedRev, reason) {
   requireCsrf();
   const level = levelFor(currentUser, path);
