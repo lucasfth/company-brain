@@ -5,10 +5,13 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { getActivity, simulatedActivity } from "./api";
 import { ancestors, buildTree, subfolders } from "./tree";
 
 const palette = ["#8839ef", "#1e66f5", "#179299", "#40a02b", "#df8e1d", "#e64553", "#ea76cb", "#04a5e5"];
 const PER_FOLDER = 120;
+const PULSE = { read: "#1e66f5", write: "#40a02b" };
+const PULSE_MS = 2500;
 const groupOf = (path) => path.split("/").slice(0, 2).join("/");
 const colorOf = (path) => {
   let h = 0;
@@ -48,11 +51,25 @@ function view(tree, open, links, extra) {
     seen.add(`${s}|${t}`);
     edges.push({ source: s, target: t });
   }
-  return { nodes, links: edges };
+  return { nodes, links: edges, standIn };
+}
+
+// flash marks a node and, in 3D, swells its sphere until the pulse ends.
+function flash(n, kind) {
+  n.pulse = { kind, at: performance.now() };
+  const mesh = n.__threeObj;
+  if (!mesh?.material) return;
+  mesh.userData.base ??= mesh.material;
+  mesh.material = mesh.userData.base.clone();
+  mesh.material.color.set(PULSE[kind]);
+  mesh.scale.setScalar(2);
+  clearTimeout(mesh.userData.timer);
+  mesh.userData.timer = setTimeout(() => { mesh.material = mesh.userData.base; mesh.scale.setScalar(1); }, PULSE_MS);
 }
 
 export default function Graph({ graph, dark, onOpen }) {
   const box = useRef(null), fg = useRef(null), memo = useRef(new Map()), style = useRef({});
+  const shown = useRef(null);
   const [mode, setMode] = useState("2D");
   const [open, setOpen] = useState(() => new Set(["company", "personal"]));
   const [picked, setPicked] = useState(null);
@@ -98,6 +115,15 @@ export default function Graph({ graph, dark, onOpen }) {
       const r = Math.sqrt(n.size) * 2;
       ctx.fillStyle = fill(n);
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 7); ctx.fill();
+      const age = n.pulse ? performance.now() - n.pulse.at : PULSE_MS;
+      if (age < PULSE_MS) {
+        ctx.save();
+        ctx.strokeStyle = PULSE[n.pulse.kind];
+        ctx.lineWidth = 3 / k;
+        ctx.globalAlpha = 1 - age / PULSE_MS;
+        ctx.beginPath(); ctx.arc(n.x, n.y, r + (4 + 14 * (age / PULSE_MS)) / k, 0, 7); ctx.stroke();
+        ctx.restore();
+      }
       if (n.kind === "page" && k < 1.6 && n.id !== style.current.picked) return;
       ctx.font = `${n.kind === "page" ? "" : "600 "}${12 / k}px system-ui`;
       ctx.textAlign = "center";
@@ -105,6 +131,8 @@ export default function Graph({ graph, dark, onOpen }) {
       const name = n.name.length > 32 ? `${n.name.slice(0, 30)}…` : n.name;
       ctx.fillText(n.kind === "folder" ? `${name} ${n.count}` : name, n.x, n.y + r + 12 / k);
     }).autoPauseRedraw(false);
+    g.linkDirectionalParticleWidth(mode === "3D" ? 3 : 5).linkDirectionalParticleSpeed(0.03)
+      .linkDirectionalParticleColor((l) => PULSE[l.kind] ?? PULSE.read);
     g.d3Force("charge").strength(-260);
     g.d3Force("link").distance((l) => (l.tree ? 55 : 120)).strength((l) => (l.tree ? 0.8 : 0.02));
     fg.current = g;
@@ -134,6 +162,7 @@ export default function Graph({ graph, dark, onOpen }) {
       return next;
     });
     g.graphData(data).cooldownTicks(200);
+    shown.current = { nodes: new Map(data.nodes.map((n) => [n.id, n])), up: new Map(data.links.filter((l) => l.tree).map((l) => [l.target.id ?? l.target, l])), standIn: data.standIn };
     // the layout keeps moving for a few seconds: fit early, then once it settles
     const fit = () => g.zoomToFit(400, 60);
     const timers = [700, 2000, 4000].map((ms) => setTimeout(fit, ms));
@@ -146,6 +175,42 @@ export default function Graph({ graph, dark, onOpen }) {
     g.backgroundColor(dark ? "#181825" : "#eff1f5");
     if (mode === "3D") g.refresh();
   }, [mode, dark, picked, q]);
+
+  // poll for reads and writes; a hidden tab does not poll
+  useEffect(() => {
+    let cursor = -1, stopped = false, timer;
+    const hops = new Set();
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const play = ({ kind, path }) => {
+      const view = shown.current;
+      if (!view || !fg.current) return;
+      const id = view.standIn(path);
+      const route = [];
+      for (let l = view.up.get(id); l; l = view.up.get(l.source.id ?? l.source)) route.unshift(l);
+      const arrive = () => flash(view.nodes.get(id), kind);
+      if (still) return arrive();
+      // one dot, hop by hop from the hub to the page
+      route.forEach((l, i) => hops.add(setTimeout(() => {
+        if (shown.current !== view || !fg.current) return;
+        l.kind = kind;
+        fg.current.emitParticle(l);
+      }, i * 450)));
+      hops.add(setTimeout(arrive, route.length * 450));
+    };
+    const poll = async () => {
+      try {
+        if (!document.hidden) {
+          const r = await getActivity(cursor);
+          if (stopped) return;
+          cursor = r.cursor;
+          r.events.slice(-12).forEach(play);
+        }
+      } catch { /* the next poll tries again */ }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+    poll();
+    return () => { stopped = true; clearTimeout(timer); hops.forEach(clearTimeout); };
+  }, [mode]);
 
   const isPage = picked !== null && titles.has(picked);
   const hits = q.trim() ? pages.filter((p) => p.title.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8) : [];
@@ -182,7 +247,7 @@ export default function Graph({ graph, dark, onOpen }) {
           <Button className="mt-4" onClick={() => onOpen(picked)}>Open page and history</Button>
         </Card>
       )}
-      <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-muted-foreground">Click a folder to open or close it. Orange lines are links between pages.</p>
+      <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-muted-foreground">Click a folder to open or close it. Orange lines are links between pages. Blue pulses are reads, green are writes{simulatedActivity ? " (simulated in this demo)" : ""}.</p>
     </div>
   );
 }

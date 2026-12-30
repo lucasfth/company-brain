@@ -49,6 +49,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /history", a.history)
 	mux.HandleFunc("GET /search", a.search)
 	mux.HandleFunc("GET /graph", a.graph)
+	mux.HandleFunc("GET /activity", a.activity)
 	mux.HandleFunc("GET /proposals", a.proposals)
 	mux.HandleFunc("POST /proposals/decide", a.decide)
 	return mux
@@ -299,6 +300,25 @@ func (a *API) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"hits": hits})
+}
+
+// activity returns reads and writes since the "after" cursor, for the graph.
+func (a *API) activity(w http.ResponseWriter, r *http.Request) {
+	id, _, err := a.identity(r)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	after, err := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	if err != nil {
+		after = -1
+	}
+	events, cursor, err := a.st.RecentActivity(r.Context(), id, after)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": events, "cursor": cursor})
 }
 
 // Graph node and link wire shapes.

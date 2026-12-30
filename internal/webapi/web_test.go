@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -568,6 +569,23 @@ func TestWebAPIHiddenPageEverywhere(t *testing.T) {
 		if h.Path == "company/secret/plan.md" {
 			t.Fatalf("search sees secret: %+v", search.Hits)
 		}
+	}
+
+	// activity: eve sees reads and writes of readable pages only
+	var act struct {
+		Events []store.Activity `json:"events"`
+		Cursor int64            `json:"cursor"`
+	}
+	eve.getJSON("/api/web/activity", &act)
+	if len(act.Events) != 0 {
+		t.Fatalf("first call returns only a cursor: %+v", act)
+	}
+	from := act.Cursor
+	mustWrite(t, st, admin, "company/secret/plan.md", "# Plan\nv2 [[open]] [handbook](../handbook.md)", 1)
+	mustWrite(t, st, admin, "company/other.md", "# Other", 0)
+	eve.getJSON(fmt.Sprintf("/api/web/activity?after=%d", from), &act)
+	if want := []store.Activity{{Kind: "write", Path: "company/other.md"}}; !slices.Equal(act.Events, want) {
+		t.Fatalf("activity: %+v", act.Events)
 	}
 
 	// graph: node absent and no link points at it
