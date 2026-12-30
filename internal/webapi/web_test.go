@@ -602,10 +602,15 @@ func TestWebAPIHiddenPageEverywhere(t *testing.T) {
 		WHERE audit.id = (SELECT max(id) FROM audit)`); err != nil {
 		t.Fatal(err)
 	}
+	mustWrite(t, st, admin, "company/late.md", "# Late", 0) // beyond the first batch
 	settle()
 	eve.getJSON(fmt.Sprintf("/api/web/activity?after=%d", from), &act)
 	if !visible() || act.Cursor <= from {
 		t.Fatalf("activity (full batch): %+v", act)
+	}
+	eve.getJSON(fmt.Sprintf("/api/web/activity?after=%d", act.Cursor), &act)
+	if len(act.Events) != 1 || act.Events[0].Path != "company/late.md" {
+		t.Fatalf("activity (next batch): %+v", act)
 	}
 
 	// graph: node absent and no link points at it

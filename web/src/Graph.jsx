@@ -191,13 +191,15 @@ export default function Graph({ graph, dark, onOpen }) {
       for (let l = view.up.get(id); l; l = view.up.get(l.source.id ?? l.source)) route.unshift(l);
       const arrive = () => flash(view.nodes.get(id), kind);
       if (still) return arrive();
-      // one dot, hop by hop from the hub to the page
+      // one dot, hop by hop from the hub to the page. A link has one particle
+      // colour at a time, so writes set off after reads have passed.
+      const wait = kind === "write" ? 1500 : 0;
       route.forEach((l, i) => later(() => {
         if (shown.current !== view || !fg.current) return;
         l.kind = kind;
         fg.current.emitParticle(l);
-      }, i * 450));
-      later(arrive, route.length * 450);
+      }, wait + i * 450));
+      later(arrive, wait + route.length * 450);
     };
     const poll = async () => {
       try {
