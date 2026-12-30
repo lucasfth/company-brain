@@ -491,6 +491,11 @@ func TestWebAPIEndToEnd(t *testing.T) {
 	}
 
 	// --- SPA served at /app/ ---
+	// The SPA is a build output; a clone that has not built web/ has none.
+	if _, err := distFS.Open("dist/index.html"); err != nil {
+		t.Log("SPA not built; skipping /app/ checks")
+		return
+	}
 	resp, body = alice.do(http.MethodGet, "/app/", nil)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "<html") {
 		t.Fatalf("spa: %d %q", resp.StatusCode, body)
