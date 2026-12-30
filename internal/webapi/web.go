@@ -313,6 +313,9 @@ type graphLink struct {
 	Target string `json:"target"`
 }
 
+// graphLimit bounds the page tree and graph of one response.
+const graphLimit = 20000
+
 // graph returns readable pages as nodes and their wiki/relative links as
 // edges. Links to unreadable or missing pages are omitted entirely.
 func (a *API) graph(w http.ResponseWriter, r *http.Request) {
@@ -321,7 +324,7 @@ func (a *API) graph(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	pages, err := a.st.GraphPages(r.Context(), id, 500)
+	pages, err := a.st.GraphPages(r.Context(), id, graphLimit)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -334,8 +337,25 @@ func (a *API) graph(w http.ResponseWriter, r *http.Request) {
 	// Collect links from every readable page's content.
 	links := []graphLink{}
 	seen := map[string]bool{}
+	// A bare [[name]] also matches the only readable page of that name.
+	byName := map[string]string{}
+	for _, p := range pages {
+		name := path.Base(p.Path)
+		if _, dup := byName[name]; dup {
+			byName[name] = ""
+		} else {
+			byName[name] = p.Path
+		}
+	}
 	addLink := func(source, target string) {
+		target, bare := strings.CutPrefix(target, bareLink)
 		if !readable[target] {
+			if !bare {
+				return
+			}
+			target = byName[path.Base(target)]
+		}
+		if target == "" || target == source {
 			return
 		}
 		key := source + "\x00" + target
@@ -361,6 +381,9 @@ func (a *API) graph(w http.ResponseWriter, r *http.Request) {
 // linksIn extracts [[wiki]] targets and relative .md link targets from
 // markdown content and resolves them against the source page's folder.
 // Targets keep their raw form here; resolveLink normalises them.
+// bareLink marks a [[name]] without a folder, which may match by name.
+const bareLink = "?"
+
 func linksIn(fromPath, content string) []string {
 	var out []string
 	dir := fromPath[:strings.LastIndex(fromPath, "/")+1]
@@ -380,7 +403,11 @@ func linksIn(fromPath, content string) []string {
 			if k := strings.IndexByte(target, '|'); k >= 0 {
 				target = target[:k]
 			}
-			if t := resolveLink(dir, strings.TrimSpace(target)); t != "" {
+			target = strings.TrimSpace(target)
+			if t := resolveLink(dir, target); t != "" {
+				if !strings.Contains(target, "/") {
+					t = bareLink + t
+				}
 				out = append(out, t)
 			}
 			line = rest[j+2:]

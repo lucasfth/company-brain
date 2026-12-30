@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -646,3 +647,11 @@ func TestWebAPISessionExpiry(t *testing.T) {
 
 var _ = errors.Is
 var _ = acl.None
+
+func TestLinksInMarksBareNames(t *testing.T) {
+	got := linksIn("a/b.md", "[[name]] [[x/name]] [t](name.md)")
+	want := []string{bareLink + "a/name.md", "a/x/name.md", "a/name.md"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("linksIn = %v, want %v", got, want)
+	}
+}

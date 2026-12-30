@@ -9,7 +9,7 @@ GET  /api/web/pages                   {"pages":[{"path","title","rev","updated_a
 GET  /api/web/page?path=&rev=         store.Doc fields + "can"
 GET  /api/web/history?path=           {"revisions":[store.HistoryEntry]}
 GET  /api/web/search?q=&folder=       {"hits":[store.Hit]}
-GET  /api/web/graph                   {"nodes":[{"path","title","tags":[]}],"links":[{"source","target"}]}  readable pages only; links are [[wiki]] and relative .md links found in page content; a link to an unreadable or missing page is omitted entirely
+GET  /api/web/graph                   {"nodes":[{"path","title","tags":[]}],"links":[{"source","target"}]}  readable pages only; links are [[wiki]] and relative .md links found in page content; a bare [[name]] also matches the only readable page of that name; a link to an unreadable or missing page is omitted entirely
 POST /api/web/page   {"path","content","expected_rev","reason"}  store.WriteResult (status written|proposed)
 GET  /api/web/proposals               {"proposals":[store.Proposal with content]}
 POST /api/web/proposals/decide {"id","accept","note"}  store.WriteResult

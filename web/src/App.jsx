@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FileText, LogOut, Moon, Network, Search, GitPullRequest, Sun } from "lucide-react";
+import { LogOut, Moon, Network, Search, GitPullRequest, Sun } from "lucide-react";
 import { SignInCard } from "@/components/sign-in-card";
 import { Timeline9 } from "@/components/timeline9";
 import { IssueList1 } from "@/components/issue-list1";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
+import { Sidebar, SidebarContent, SidebarGroup, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Graph from "./Graph";
+import Tree from "./PageTree";
+import { buildTree } from "./tree";
 import { DiffView } from "./diff";
 import { render, setLinkResolver } from "./markdown";
-import { ApiError, decideProposal, getGraph, getHistory, getMe, getPages, getPage, getProposals, logout, search, setCsrf, writePage } from "./api";
+import { ApiError, decideProposal, getGraph, getHistory, getMe, getPage, getProposals, logout, search, setCsrf, writePage } from "./api";
 
 const DEMO = typeof __DEMO__ !== "undefined" && __DEMO__;
 // The demo build swaps ./api for ./demo-api at build time (vite alias);
@@ -21,18 +23,9 @@ import { demoUsers, getDemoUser, setDemoUser } from "./demo-api";
 const folderOf = (p) => { const i = p.lastIndexOf("/"); return i === -1 ? "" : p.slice(0, i); };
 
 // Frame adapted from shadcnblocks Application Shell 1 (free block)
-function Nav({ me, pages, view, path, go }) {
+function Nav({ tree, view, path, go }) {
   const { setOpenMobile } = useSidebar();
   const to = (v, p) => { go(v, p); setOpenMobile(false); };
-  const groups = useMemo(() => {
-    const byFolder = new Map();
-    for (const p of pages) {
-      const f = folderOf(p.path);
-      if (!byFolder.has(f)) byFolder.set(f, []);
-      byFolder.get(f).push(p);
-    }
-    return [...byFolder.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [pages]);
   return (
     <Sidebar>
       <SidebarHeader className="px-4 py-3 font-semibold">Company Brain</SidebarHeader>
@@ -44,17 +37,7 @@ function Nav({ me, pages, view, path, go }) {
             </SidebarMenuItem>
           ))}
         </SidebarMenu></SidebarGroup>
-        {groups.map(([f, list]) => (
-          <SidebarGroup key={f}><SidebarGroupLabel>{f || "root"}</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>
-            {list.map((p) => (
-              <SidebarMenuItem key={p.path}>
-                <SidebarMenuButton data-page={p.path} isActive={view === "page" && path === p.path} onClick={() => to("page", p.path)}>
-                  <FileText />{p.title}
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ))}
-          </SidebarMenu></SidebarGroupContent></SidebarGroup>
-        ))}
+        <Tree root={tree} current={view === "page" ? path : null} onOpen={(p) => to("page", p)} />
       </SidebarContent>
     </Sidebar>
   );
@@ -257,7 +240,6 @@ function DemoBanner({ onSwitch }) {
 export default function App() {
   const [me, setMe] = useState(null);
   const [authState, setAuthState] = useState("loading"); // loading | signed-out | signed-in
-  const [pages, setPages] = useState([]);
   const [graph, setGraph] = useState(null);
   const [dark, setDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
   const [view, setView] = useState("graph");
@@ -289,18 +271,19 @@ export default function App() {
 
   useEffect(() => { boot(); }, [boot]);
 
+  // The graph response lists every readable page, so it also feeds the tree.
   const refreshPages = useCallback(async () => {
     try {
-      const r = await getPages();
-      setPages(r.pages ?? []);
-    } catch { /* session may have expired; /me will catch it */ }
+      setGraph(await getGraph());
+    } catch { setGraph((g) => g ?? { nodes: [], links: [] }); }
   }, []);
 
   useEffect(() => {
-    if (authState !== "signed-in") return;
-    refreshPages();
-    getGraph().then(setGraph).catch(() => setGraph({ nodes: [], links: [] }));
+    if (authState === "signed-in") refreshPages();
   }, [authState, refreshPages, demoNonce]);
+
+  const pages = useMemo(() => graph?.nodes ?? [], [graph]);
+  const tree = useMemo(() => buildTree(pages), [pages]);
 
   useEffect(() => {
     if (authState === "signed-in" && view === "proposals") getProposals().then((r) => setProposals(r.proposals ?? [])).catch(() => setProposals([]));
@@ -338,13 +321,13 @@ export default function App() {
   if (authState === "loading") return <div className="flex h-svh items-center justify-center text-sm text-muted-foreground">Loading…</div>;
   if (authState === "signed-out") return <SignInCard />;
 
-  const folders = [...new Set(pages.map((p) => folderOf(p.path)))].filter(Boolean).sort();
-  const filteredHits = folderFilter ? hits.filter((h) => folderOf(h.path) === folderFilter) : hits;
+  const folders = [...new Set(pages.map((p) => p.path.split("/").slice(0, -1).slice(0, 2).join("/")))].filter(Boolean).sort();
+  const filteredHits = folderFilter ? hits.filter((h) => h.path.startsWith(folderFilter + "/")) : hits;
 
   return (
     <TooltipProvider>
       <SidebarProvider>
-        <Nav me={me} pages={pages} view={view} path={path} go={go} />
+        <Nav tree={tree} view={view} path={path} go={go} />
         <SidebarInset className="min-w-0">
           <DemoBanner onSwitch={switchDemoUser} />
           <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3">
