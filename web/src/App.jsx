@@ -89,12 +89,17 @@ function Page({ path, go, onRefreshPages }) {
       // doc is always the latest revision (its rev is used for saves and
       // restores); when an older revision is selected, its content is
       // fetched separately for display via olderContent.
-      const [d, h, props] = await Promise.all([getPage(path), getHistory(path), getProposals()]);
+      const missing = (e) => { if (e instanceof ApiError && e.status === 404) return null; throw e; };
+      const [found, h, props] = await Promise.all([getPage(path).catch(missing), getHistory(path).catch(missing), getProposals()]);
+      const mine = (props.proposals ?? []).filter((p) => p.path === path);
+      if (!found && !mine.length) throw new ApiError(404, "not found");
+      // A proposed new page has no document yet: diff against an empty one.
+      const d = found ?? { rev: 0, content: "", can: "read" };
       const want = r ?? d.rev;
       setDoc(d);
-      setHistory(h.revisions ?? []);
+      setHistory(h?.revisions ?? []);
       setRev(want);
-      setProposalsForPath((props.proposals ?? []).filter((p) => p.path === path));
+      setProposalsForPath(mine);
       if (want !== d.rev) {
         const old = await getPage(path, want);
         setOlderContent(old.content);
@@ -127,7 +132,6 @@ function Page({ path, go, onRefreshPages }) {
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         setMsg({ conflict: true, currentRev: e.currentRev });
-        setEdit((old) => (old ? { ...old, base: e.currentRev } : old));
       } else setErr(e.message || String(e));
     }
   };
@@ -155,7 +159,7 @@ function Page({ path, go, onRefreshPages }) {
     } catch (e) { setErr(e.message || String(e)); }
   };
 
-  if (err) return <div className="p-4"><Card className="block p-3 text-sm">{err}</Card></div>;
+  if (err && !doc) return <div className="p-4"><Card className="block p-3 text-sm">{err}</Card></div>;
   if (!doc) return <div className="p-4 text-sm text-muted-foreground">Loading…</div>;
 
   const older = rev !== null && latest && rev < latest.rev;
@@ -172,7 +176,7 @@ function Page({ path, go, onRefreshPages }) {
                 <Button size="sm" className="mt-2" onClick={async () => {
                   try {
                     const cur = await getPage(path, msg.currentRev);
-                    setEdit((old) => (old ? { ...old, text: mergeText(old.text, cur.content) } : old));
+                    setEdit((old) => (old ? { ...old, base: msg.currentRev, text: mergeText(old.text, cur.content) } : old));
                     setMsg(null);
                   } catch (e) { setErr(e.message || String(e)); }
                 }}>Reload latest into editor</Button>
@@ -180,6 +184,7 @@ function Page({ path, go, onRefreshPages }) {
             ) : msg}
           </Card>
         )}
+        {err && <Card role="alert" className="my-3 block border-primary p-3 text-sm">{err}</Card>}
         {proposalsForPath.map((p) => (
           <Card key={p.id} className="my-3 block p-3 text-sm">
             Proposed by <b>{p.proposer}</b>{p.reason ? `: ${p.reason}` : ""}
@@ -356,6 +361,7 @@ export default function App() {
           {view === "graph" && <Graph graph={graph} dark={dark} onOpen={(p) => go("page", p)} />}
           {view === "page" && path && (
             <Page
+              key={path}
               path={path}
               go={go}
               onRefreshPages={refreshPages}
