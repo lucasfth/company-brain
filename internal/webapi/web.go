@@ -324,10 +324,16 @@ func (a *API) graph(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	pages, err := a.st.GraphPages(r.Context(), id, graphLimit)
+	pages, err := a.st.GraphPages(r.Context(), id, graphLimit+1)
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+	// Past the cap a name cannot be known to be unique, so bare links then
+	// only match within their own folder.
+	truncated := len(pages) > graphLimit
+	if truncated {
+		pages = pages[:graphLimit]
 	}
 	readable := make(map[string]bool, len(pages))
 	for _, p := range pages {
@@ -347,10 +353,10 @@ func (a *API) graph(w http.ResponseWriter, r *http.Request) {
 			byName[name] = p.Path
 		}
 	}
-	addLink := func(source, target string) {
-		target, bare := strings.CutPrefix(target, bareLink)
+	addLink := func(source string, link pageLink) {
+		target := link.target
 		if !readable[target] {
-			if !bare {
+			if !link.bare || truncated {
 				return
 			}
 			target = byName[path.Base(target)]
@@ -371,8 +377,8 @@ func (a *API) graph(w http.ResponseWriter, r *http.Request) {
 			tags = []string{}
 		}
 		nodes = append(nodes, graphNode{Path: p.Path, Title: p.Title, Tags: tags})
-		for _, target := range linksIn(p.Path, p.Content) {
-			addLink(p.Path, target)
+		for _, link := range linksIn(p.Path, p.Content) {
+			addLink(p.Path, link)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes, "links": links})
@@ -381,11 +387,15 @@ func (a *API) graph(w http.ResponseWriter, r *http.Request) {
 // linksIn extracts [[wiki]] targets and relative .md link targets from
 // markdown content and resolves them against the source page's folder.
 // Targets keep their raw form here; resolveLink normalises them.
-// bareLink marks a [[name]] without a folder, which may match by name.
-const bareLink = "?"
+// pageLink is a resolved link target. bare marks a [[name]] without a
+// folder, which may also match by name.
+type pageLink struct {
+	target string
+	bare   bool
+}
 
-func linksIn(fromPath, content string) []string {
-	var out []string
+func linksIn(fromPath, content string) []pageLink {
+	var out []pageLink
 	dir := fromPath[:strings.LastIndex(fromPath, "/")+1]
 	for _, line := range strings.Split(content, "\n") {
 		// [[wiki]] and [[wiki|alias]]
@@ -405,10 +415,7 @@ func linksIn(fromPath, content string) []string {
 			}
 			target = strings.TrimSpace(target)
 			if t := resolveLink(dir, target); t != "" {
-				if !strings.Contains(target, "/") {
-					t = bareLink + t
-				}
-				out = append(out, t)
+				out = append(out, pageLink{t, !strings.Contains(target, "/")})
 			}
 			line = rest[j+2:]
 		}
@@ -432,7 +439,7 @@ func linksIn(fromPath, content string) []string {
 			}
 			if !strings.HasPrefix(target, "/") && strings.HasSuffix(target, ".md") {
 				if t := resolveLink(dir, target); t != "" {
-					out = append(out, t)
+					out = append(out, pageLink{target: t})
 				}
 			}
 			line = rest[j+1:]

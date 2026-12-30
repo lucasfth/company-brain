@@ -22,7 +22,8 @@ export default function Tree({ root, current, onOpen }) {
   const level = (dir, depth) => {
     const pad = { paddingLeft: 8 + depth * 12 };
     const pages = [...dir.pages].sort((a, b) => a.title.localeCompare(b.title));
-    const shown = all.has(dir.path) ? pages : pages.slice(0, PAGE_LIMIT);
+    // the open page stays listed even past the limit
+    const shown = all.has(dir.path) ? pages : pages.filter((p, i) => i < PAGE_LIMIT || p.path === current);
     return (
       <>
         {subfolders(dir).map((f) => (

@@ -92,16 +92,22 @@ const titleOf = (content) => {
 const linksIn = (fromPath, content, user) => {
   const dir = fromPath.slice(0, fromPath.lastIndexOf("/") + 1);
   const out = [];
-  const push = (target) => {
+  const push = (target, wiki) => {
     let t = target.trim();
     if (!t) return;
     if (!t.startsWith("/")) t = dir + t;
     if (!t.endsWith(".md")) t += ".md";
     t = t.replace(/\/+/g, "/");
+    if (!docs.has(t) && wiki && !target.includes("/")) {
+      // a bare [[name]] matches the only readable page of that name
+      const name = t.slice(t.lastIndexOf("/") + 1);
+      const same = [...docs.keys()].filter((p) => p.slice(p.lastIndexOf("/") + 1) === name && levelFor(user, p));
+      if (same.length === 1) t = same[0];
+    }
     if (docs.has(t)) out.push(t);
   };
   for (const line of content.split("\n")) {
-    for (const m of line.matchAll(/\[\[([\w./|-]+)\]\]/g)) push(m[1].split("|")[0]);
+    for (const m of line.matchAll(/\[\[([\w./|-]+)\]\]/g)) push(m[1].split("|")[0], true);
     for (const m of line.matchAll(/\]\(([^)\s]+\.md)(?:#[^)]*)?\)/g)) {
       if (!m[1].startsWith("/")) push(m[1]);
     }

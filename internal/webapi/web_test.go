@@ -650,7 +650,7 @@ var _ = acl.None
 
 func TestLinksInMarksBareNames(t *testing.T) {
 	got := linksIn("a/b.md", "[[name]] [[x/name]] [t](name.md)")
-	want := []string{bareLink + "a/name.md", "a/x/name.md", "a/name.md"}
+	want := []pageLink{{"a/name.md", true}, {"a/x/name.md", false}, {"a/name.md", false}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("linksIn = %v, want %v", got, want)
 	}
