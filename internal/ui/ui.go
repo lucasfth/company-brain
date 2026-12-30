@@ -121,6 +121,9 @@ func (u *UI) static(w http.ResponseWriter, r *http.Request) {
 }
 
 // sessionCookie builds the cb_session cookie for a value; maxAge < 0 clears it.
+// SameSite=Lax like the OIDC session cookie: Strict would drop the cookie on
+// the top-level navigation back from the identity provider, so the browser
+// session would not survive the redirect into the app.
 func sessionCookie(value string, maxAge int, secure bool) *http.Cookie {
 	return &http.Cookie{
 		Name:     store.SessionCookie,
@@ -128,7 +131,7 @@ func sessionCookie(value string, maxAge int, secure bool) *http.Cookie {
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   secure,
-		SameSite: http.SameSiteStrictMode,
+		SameSite: http.SameSiteLaxMode,
 		MaxAge:   maxAge,
 	}
 }

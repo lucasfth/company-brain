@@ -67,7 +67,16 @@ func (m *Manager) Login(w http.ResponseWriter, r *http.Request) {
 		m.serverError(w, "discovery failed")
 		return
 	}
-	fs, err := newFlowState(safeReturn(r.URL.Query().Get("return")))
+	returnTo := safeReturn(r.URL.Query().Get("return"))
+	// An already signed-in visitor never needs the IdP round trip: send them
+	// straight to the intended page with their session intact.
+	if c, err := r.Cookie(store.CookieName); err == nil && c.Value != "" {
+		if ws, err := m.St.WebSession(r.Context(), c.Value); err == nil && ws != nil {
+			http.Redirect(w, r, returnTo, http.StatusFound)
+			return
+		}
+	}
+	fs, err := newFlowState(returnTo)
 	if err != nil {
 		m.serverError(w, "state generation failed")
 		return
@@ -81,6 +90,11 @@ func (m *Manager) Login(w http.ResponseWriter, r *http.Request) {
 	setFlowCookie(w, r, m.Cfg.ClientSecret, fs)
 	http.Redirect(w, r, authURL, http.StatusFound)
 }
+
+// defaultReturn is where a successful login lands without an explicit
+// return parameter: the SPA, which serves its own login redirect loop
+// through /auth/login?return=... when the session is gone.
+const defaultReturn = "/app/"
 
 // Callback handles the IdP redirect: verifies state, exchanges the code,
 // verifies the ID token, links or creates the principal, and issues the
@@ -101,28 +115,31 @@ func (m *Manager) Callback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, m.returnURL(r), http.StatusFound)
 }
 
-// returnURL is where the browser lands after a successful login.
+// returnURL is where the browser lands after a successful login. The flow
+// cookie carries the intended destination; when the login started at the
+// site root (no return parameter) it falls back to the SPA.
 func (m *Manager) returnURL(r *http.Request) string {
 	// The flow cookie carries the intended destination.
 	c, err := r.Cookie(FlowCookieName)
 	if err != nil {
-		return "/"
+		return defaultReturn
 	}
 	fs, err := decodeFlowState(m.Cfg.ClientSecret, c.Value)
 	if err != nil {
-		return "/"
+		return defaultReturn
 	}
 	return safeReturn(fs.ReturnTo)
 }
 
-// safeReturn keeps a return location to a same-origin relative path.
+// safeReturn keeps a return location to a same-origin relative path. An
+// empty value falls back to the SPA.
 func safeReturn(returnTo string) string {
 	if returnTo == "" {
-		return "/"
+		return defaultReturn
 	}
 	if !strings.HasPrefix(returnTo, "/") || strings.HasPrefix(returnTo, "//") ||
 		strings.HasPrefix(returnTo, `/\`) {
-		return "/"
+		return defaultReturn
 	}
 	return returnTo
 }

@@ -209,3 +209,140 @@ func TestUIHTTP(t *testing.T) {
 		t.Fatalf("audit setting: %d", n)
 	}
 }
+
+// TestUILinkIdentity drives the admin link/unlink flow over the users page:
+// link an identity to an existing user, see it listed, unlink it, and check
+// the audit rows. The store-level behaviour (a linked login resolves to the
+// existing user on the next OIDC login) is covered in internal/store.
+func TestUILinkIdentity(t *testing.T) {
+	dbURL := os.Getenv("CB_TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("CB_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.DB.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	adminTok, err := st.Bootstrap(ctx, "acme", "Acme", "root", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := st.Authenticate(ctx, adminTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreatePrincipal(ctx, admin, "user", "alice", false); err != nil {
+		t.Fatal(err)
+	}
+	u, err := New(st, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/admin/", http.StripPrefix("/admin", u.Handler()))
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	tsURL := ts.URL
+
+	// Log in as the admin.
+	jar := newJar(t)
+	get := func(path string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, tsURL+path, nil)
+		resp, err := jar.client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, readBody(resp)
+	}
+	post := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, tsURL+path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := jar.client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, readBody(resp)
+	}
+	get("/admin/login")
+	loginCSRF := cookieValue(t, jar.Jar, tsURL, csrfCookie)
+	if code, _ := post("/admin/login", url.Values{"csrf": {loginCSRF}, "token": {adminTok}}); code != http.StatusSeeOther {
+		t.Fatalf("login: %d", code)
+	}
+	csrf := sessionCSRF(t, st, ctx, cookieValue(t, jar.Jar, tsURL, store.SessionCookie))
+
+	// --- link alice to an external identity ---
+	form := url.Values{"csrf": {csrf}, "action": {"link"}, "user": {"alice"},
+		"issuer": {"https://idp.example"}, "subject": {"alice-1"}, "email": {"alice@example.com"}}
+	code, body := post("/admin/users", form)
+	if code != http.StatusOK {
+		t.Fatalf("link: %d", code)
+	}
+	if !strings.Contains(body, "idp.example") || !strings.Contains(body, "alice-1") {
+		t.Fatal("linked identity not shown on the users page")
+	}
+	if n := countAudit(t, st, ctx, "admin_link_identity"); n != 1 {
+		t.Fatalf("audit link: %d", n)
+	}
+
+	// --- linking the same pair again is a conflict, shown as an error ---
+	code, body = post("/admin/users", form)
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "already linked") {
+		t.Fatalf("duplicate link: %d %s", code, body)
+	}
+
+	// --- unlink removes it ---
+	form = url.Values{"csrf": {csrf}, "action": {"unlink"}, "principal": {"alice"},
+		"issuer": {"https://idp.example"}, "subject": {"alice-1"}}
+	code, body = post("/admin/users", form)
+	if code != http.StatusOK || strings.Contains(body, "alice-1") {
+		t.Fatalf("unlink: %d", code)
+	}
+	if n := countAudit(t, st, ctx, "admin_unlink_identity"); n != 1 {
+		t.Fatalf("audit unlink: %d", n)
+	}
+
+	// --- a non-admin session cannot reach the action: reader has no session ---
+	if err := st.CreatePrincipal(ctx, admin, "user", "carol", false); err != nil {
+		t.Fatal(err)
+	}
+	carolTok, _, err := st.CreateToken(ctx, admin, "carol", "carol-tok", acl.Read, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jarC := newJar(t)
+	req, _ := http.NewRequest(http.MethodGet, tsURL+"/admin/login", nil)
+	resp, err := jarC.client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	carolCSRF := cookieValue(t, jarC.Jar, tsURL, csrfCookie)
+	req, _ = http.NewRequest(http.MethodPost, tsURL+"/admin/login", strings.NewReader(url.Values{"csrf": {carolCSRF}, "token": {carolTok}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err = jarC.client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	// A read-capped token is refused at login, so carol has no session and
+	// the users page sends her to the login form.
+	req, _ = http.NewRequest(http.MethodGet, tsURL+"/admin/users", nil)
+	resp, err = jarC.client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("read-only user on users page: %d", resp.StatusCode)
+	}
+}

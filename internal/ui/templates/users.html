@@ -6,10 +6,18 @@
 <section class="card">
 <h2>Users</h2>
 <table class="people">
-<thead><tr><th>Name</th><th>Admin</th><th>Groups</th></tr></thead>
+<thead><tr><th>Name</th><th>Admin</th><th>Groups</th><th>Linked logins</th></tr></thead>
 <tbody>
 {{range .Users}}
-<tr><td>{{.Name}}</td><td>{{if .Admin}}yes{{else}}no{{end}}</td><td>{{if .InGroups}}{{join .InGroups ", "}}{{else}}—{{end}}</td></tr>
+<tr><td>{{.Name}}</td><td>{{if .Admin}}yes{{else}}no{{end}}</td><td>{{if .InGroups}}{{join .InGroups ", "}}{{else}}—{{end}}</td><td>{{if .Logins}}{{range .Logins}}<span class="login">{{.Issuer}} / {{.Subject}}</span>
+<form class="inline" method="post" action="/admin/users">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="unlink">
+<input type="hidden" name="principal" value="{{$.ID.Name}}">
+<input type="hidden" name="issuer" value="{{.Issuer}}">
+<input type="hidden" name="subject" value="{{.Subject}}">
+<button type="submit">Unlink</button>
+</form>{{end}}{{else}}—{{end}}</td></tr>
 {{end}}
 </tbody>
 </table>
@@ -29,6 +37,28 @@
 <p><label for="new-admin">Admin</label>
 <input type="checkbox" id="new-admin" name="admin"></p>
 <p><button type="submit">Create</button></p>
+</form>
+</section>
+<section class="card">
+<h2>Link a login</h2>
+<p class="hint">Attach an identity-provider login to an existing user. The
+link key is the issuer and subject pair, never the email claim. After linking,
+the next login with that identity lands on this user instead of creating a
+new one.</p>
+<form method="post" action="/admin/users">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="action" value="link">
+<p><label for="link-user">User</label>
+<select id="link-user" name="user" required>
+{{range .Users}}{{if eq .Kind "user"}}<option value="{{.Name}}">{{.Name}}</option>{{end}}{{end}}
+</select></p>
+<p><label for="link-issuer">Issuer</label>
+<input id="link-issuer" name="issuer" type="text" required placeholder="https://id.example.com"></p>
+<p><label for="link-subject">Subject</label>
+<input id="link-subject" name="subject" type="text" required placeholder="the stable user id from the IdP"></p>
+<p><label for="link-email">Email (recorded only)</label>
+<input id="link-email" name="email" type="text"></p>
+<p><button type="submit">Link</button></p>
 </form>
 </section>
 {{range $g := .Groups}}

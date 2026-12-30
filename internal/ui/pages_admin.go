@@ -65,6 +65,33 @@ func (u *UI) userForm(w http.ResponseWriter, r *http.Request) {
 		} else if verr = u.st.CreatePrincipal(r.Context(), id, kind, name, admin); verr != nil {
 			verr = fmt.Errorf("create %s %q: %w", kind, name, verr)
 		}
+	case "link":
+		name := r.FormValue("user")
+		issuer, subject := r.FormValue("issuer"), r.FormValue("subject")
+		email := r.FormValue("email")
+		if name == "" || issuer == "" || subject == "" {
+			verr = fmt.Errorf("user, issuer and subject are required")
+		} else {
+			pid, err0 := u.st.PrincipalIDByName(r.Context(), id, name)
+			if err0 != nil {
+				verr = err0
+			} else if verr = u.st.LinkOIDCIdentity(r.Context(), id, pid, issuer, subject, email); verr != nil {
+				verr = fmt.Errorf("link %s: %w", name, verr)
+			}
+		}
+	case "unlink":
+		name := r.FormValue("principal")
+		issuer, subject := r.FormValue("issuer"), r.FormValue("subject")
+		if name == "" || issuer == "" || subject == "" {
+			verr = fmt.Errorf("principal, issuer and subject are required")
+		} else {
+			pid, err0 := u.st.PrincipalIDByName(r.Context(), id, name)
+			if err0 != nil {
+				verr = err0
+			} else if verr = u.st.UnlinkOIDCIdentity(r.Context(), id, pid, issuer, subject); verr != nil {
+				verr = fmt.Errorf("unlink %s: %w", name, verr)
+			}
+		}
 	case "add":
 		if verr = u.st.AddMember(r.Context(), id, r.FormValue("group"), r.FormValue("member")); verr != nil {
 			verr = fmt.Errorf("add member: %w", verr)

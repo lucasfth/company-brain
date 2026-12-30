@@ -52,13 +52,13 @@ func TestS256Challenge(t *testing.T) {
 
 func TestSafeReturn(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{"", "/"},
+		{"", "/app/"},
 		{"/notes", "/notes"},
 		{"/notes?x=1#y", "/notes?x=1#y"},
-		{"//evil.example", "/"},
-		{`/\evil.example`, "/"},
-		{"https://evil.example", "/"},
-		{"ftp://x", "/"},
+		{"//evil.example", "/app/"},
+		{`/\evil.example`, "/app/"},
+		{"https://evil.example", "/app/"},
+		{"ftp://x", "/app/"},
 	}
 	for _, c := range cases {
 		if got := safeReturn(c.in); got != c.want {

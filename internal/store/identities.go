@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -123,6 +124,117 @@ func (s *Store) EnsureOIDCIdentity(ctx context.Context, tenantID int64, ext Exte
 		return tx.QueryRow(ctx, `SELECT name FROM principals WHERE id=$1`, pid).Scan(&id.Name)
 	})
 	return id, err
+}
+
+// IdentityRow is one linked external identity, as shown to an admin.
+type IdentityRow struct {
+	PrincipalID int64
+	Principal   string
+	Issuer      string
+	Subject     string
+	Email       string
+	LinkedAt    time.Time
+}
+
+// LinkOIDCIdentity connects an external (issuer, subject) pair to an existing
+// principal. This is the admin action that fixes the "first login always
+// creates oidc-<hash>" problem: the user logs in once, an admin links the
+// resulting identity to the real account, and every later login resolves to
+// that account. Admins only; the link key stays (issuer, subject), so the
+// IdP's email claim is never consulted for the decision.
+func (s *Store) LinkOIDCIdentity(ctx context.Context, id *Identity, subjectID int64, issuer, subject, email string) error {
+	if err := requireAdmin(id); err != nil {
+		return err
+	}
+	issuer = strings.TrimSpace(issuer)
+	subject = strings.TrimSpace(subject)
+	if issuer == "" || subject == "" {
+		return fmt.Errorf("%w: issuer and subject are required", ErrInvalid)
+	}
+	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		// The target must be a real, enabled user of this tenant.
+		var kind string
+		var disabled *time.Time
+		err := tx.QueryRow(ctx, `
+			SELECT kind, disabled_at FROM principals
+			WHERE id=$1 AND tenant_id=$2`, subjectID, id.TenantID).
+			Scan(&kind, &disabled)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: no principal %d in this tenant", ErrNotFound, subjectID)
+		}
+		if err != nil {
+			return err
+		}
+		if kind != "user" || disabled != nil {
+			return fmt.Errorf("%w: principal %d is not an enabled user", ErrInvalid, subjectID)
+		}
+		// (issuer, subject) is globally unique: refuse to steal an identity
+		// that is already linked, even to a principal of another tenant.
+		var owner int64
+		err = tx.QueryRow(ctx, `
+			SELECT principal_id FROM principal_identities
+			WHERE issuer=$1 AND subject=$2`, issuer, subject).Scan(&owner)
+		if err == nil {
+			return fmt.Errorf("%w: %s is already linked to principal %d", ErrConflict, subject, owner)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO principal_identities (tenant_id, principal_id, issuer, subject, email)
+			VALUES ($1,$2,$3,$4,$5)`, id.TenantID, subjectID, issuer, subject, email); err != nil {
+			return err
+		}
+		s.Audit(ctx, id, "admin_link_identity", "", map[string]any{
+			"principal_id": subjectID, "issuer": issuer, "subject": subject,
+		})
+		return nil
+	})
+}
+
+// UnlinkOIDCIdentity removes one external identity link, leaving the
+// principal and everything it owns in place. The next login with that
+// identity creates a fresh principal, as before linking.
+func (s *Store) UnlinkOIDCIdentity(ctx context.Context, id *Identity, principalID int64, issuer, subject string) error {
+	if err := requireAdmin(id); err != nil {
+		return err
+	}
+	tag, err := s.DB.Exec(ctx, `
+		DELETE FROM principal_identities
+		WHERE tenant_id=$1 AND principal_id=$2 AND issuer=$3 AND subject=$4`,
+		id.TenantID, principalID, issuer, subject)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: no such identity link", ErrNotFound)
+	}
+	s.Audit(ctx, id, "admin_unlink_identity", "", map[string]any{
+		"principal_id": principalID, "issuer": issuer, "subject": subject,
+	})
+	return nil
+}
+
+// ExternalIdentities lists the linked external identities of every user of
+// the tenant, for the admin user-management page.
+func (s *Store) ExternalIdentities(ctx context.Context, id *Identity) ([]IdentityRow, error) {
+	if err := requireAdmin(id); err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.Query(ctx, `
+		SELECT pi.principal_id, p.name, pi.issuer, pi.subject,
+		       coalesce(pi.email,''), pi.created_at
+		FROM principal_identities pi
+		JOIN principals p ON p.id = pi.principal_id
+		WHERE pi.tenant_id = $1
+		ORDER BY p.name, pi.issuer, pi.subject`, id.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (IdentityRow, error) {
+		var row IdentityRow
+		err := r.Scan(&row.PrincipalID, &row.Principal, &row.Issuer, &row.Subject, &row.Email, &row.LinkedAt)
+		return row, err
+	})
 }
 
 // identityName picks a principal name from the external identity: the email
