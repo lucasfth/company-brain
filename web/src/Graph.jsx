@@ -180,6 +180,8 @@ export default function Graph({ graph, dark, onOpen }) {
   useEffect(() => {
     let cursor = -1, stopped = false, timer;
     const hops = new Set();
+    const seen = new Set();
+    const later = (fn, ms) => { const h = setTimeout(() => { hops.delete(h); fn(); }, ms); hops.add(h); };
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const play = ({ kind, path }) => {
       const view = shown.current;
@@ -190,12 +192,12 @@ export default function Graph({ graph, dark, onOpen }) {
       const arrive = () => flash(view.nodes.get(id), kind);
       if (still) return arrive();
       // one dot, hop by hop from the hub to the page
-      route.forEach((l, i) => hops.add(setTimeout(() => {
+      route.forEach((l, i) => later(() => {
         if (shown.current !== view || !fg.current) return;
         l.kind = kind;
         fg.current.emitParticle(l);
-      }, i * 450)));
-      hops.add(setTimeout(arrive, route.length * 450));
+      }, i * 450));
+      later(arrive, route.length * 450);
     };
     const poll = async () => {
       try {
@@ -203,7 +205,10 @@ export default function Graph({ graph, dark, onOpen }) {
           const r = await getActivity(cursor);
           if (stopped) return;
           cursor = r.cursor;
-          r.events.slice(-12).forEach(play);
+          const fresh = r.events.filter((e) => !seen.has(e.id));
+          fresh.forEach((e) => seen.add(e.id));
+          seen.forEach((n) => n <= cursor && seen.delete(n));
+          fresh.slice(-12).forEach(play);
         }
       } catch { /* the next poll tries again */ }
       if (!stopped) timer = setTimeout(poll, 3000);

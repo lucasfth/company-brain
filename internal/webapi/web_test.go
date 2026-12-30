@@ -576,6 +576,12 @@ func TestWebAPIHiddenPageEverywhere(t *testing.T) {
 		Events []store.Activity `json:"events"`
 		Cursor int64            `json:"cursor"`
 	}
+	settle := func() {
+		if _, err := st.DB.Exec(context.Background(), `UPDATE audit SET at = now() - interval '1 minute'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settle()
 	eve.getJSON("/api/web/activity", &act)
 	if len(act.Events) != 0 {
 		t.Fatalf("first call returns only a cursor: %+v", act)
@@ -584,8 +590,22 @@ func TestWebAPIHiddenPageEverywhere(t *testing.T) {
 	mustWrite(t, st, admin, "company/secret/plan.md", "# Plan\nv2 [[open]] [handbook](../handbook.md)", 1)
 	mustWrite(t, st, admin, "company/other.md", "# Other", 0)
 	eve.getJSON(fmt.Sprintf("/api/web/activity?after=%d", from), &act)
-	if want := []store.Activity{{Kind: "write", Path: "company/other.md"}}; !slices.Equal(act.Events, want) {
-		t.Fatalf("activity: %+v", act.Events)
+	visible := func() bool {
+		return len(act.Events) == 1 && act.Events[0].Kind == "write" && act.Events[0].Path == "company/other.md"
+	}
+	if !visible() || act.Cursor != from {
+		t.Fatalf("activity (young rows keep the cursor back): %+v", act)
+	}
+	// a burst of hidden writes must not push the visible one out
+	if _, err := st.DB.Exec(context.Background(), `INSERT INTO audit (tenant_id, action, path)
+		SELECT tenant_id, 'write', 'company/secret/plan.md' FROM audit, generate_series(1, 250)
+		WHERE audit.id = (SELECT max(id) FROM audit)`); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	eve.getJSON(fmt.Sprintf("/api/web/activity?after=%d", from), &act)
+	if !visible() || act.Cursor <= from {
+		t.Fatalf("activity (full batch): %+v", act)
 	}
 
 	// graph: node absent and no link points at it
