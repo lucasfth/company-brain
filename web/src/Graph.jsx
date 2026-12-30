@@ -17,32 +17,34 @@ const colorOf = (path) => {
 };
 // force-graph renders labels as HTML; titles come from page content.
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const endOf = (e) => (typeof e === "object" ? e.path ?? e.id : e);
+const endOf = (e) => (typeof e === "object" ? e.path : e);
+// folder ids end in "/", so a folder never collides with a page of the same path
+const folderId = (path) => (path ? `${path}/` : "");
 
 // What is drawn: a hub, every folder whose parent is open, and pages of open folders.
-function view(tree, open, pages, links) {
-  const nodes = [{ id: "", name: "Company Brain", kind: "root", size: 40 }];
+function view(tree, open, links, extra) {
+  const nodes = [{ id: "", path: "", name: "Company Brain", kind: "root", size: 40 }];
   const edges = [];
   const shownAs = new Map(); // page path -> id of the node that stands for it
   const walk = (dir) => {
     for (const f of subfolders(dir)) {
-      nodes.push({ id: f.path, name: f.name, kind: "folder", count: f.count, open: open.has(f.path), size: 4 + Math.sqrt(f.count) });
-      edges.push({ source: dir.path, target: f.path, tree: true });
+      nodes.push({ id: folderId(f.path), path: f.path, name: f.name, kind: "folder", count: f.count, open: open.has(f.path), size: 4 + Math.sqrt(f.count) });
+      edges.push({ source: folderId(dir.path), target: folderId(f.path), tree: true });
       if (open.has(f.path)) walk(f);
     }
-    for (const p of dir.pages.slice(0, PER_FOLDER)) {
-      nodes.push({ id: p.path, name: p.title, kind: "page", size: 2 });
-      edges.push({ source: dir.path, target: p.path, tree: true });
+    for (const p of dir.pages.filter((p, i) => i < PER_FOLDER || p.path === extra)) {
+      nodes.push({ id: p.path, path: p.path, name: p.title, kind: "page", size: 2 });
+      edges.push({ source: folderId(dir.path), target: p.path, tree: true });
       shownAs.set(p.path, p.path);
     }
   };
   walk(tree);
   const ids = new Set(nodes.map((n) => n.id));
-  const standIn = (path) => shownAs.get(path) ?? ancestors(path).reverse().find((a) => ids.has(a));
+  const standIn = (path) => shownAs.get(path) ?? ancestors(path).reverse().map(folderId).find((a) => ids.has(a)) ?? "";
   const seen = new Set();
   for (const l of links) {
     const s = standIn(endOf(l.source)), t = standIn(endOf(l.target));
-    if (s === undefined || t === undefined || s === t || seen.has(`${s}|${t}`)) continue;
+    if (s === t || seen.has(`${s}|${t}`)) continue;
     seen.add(`${s}|${t}`);
     edges.push({ source: s, target: t });
   }
@@ -82,14 +84,14 @@ export default function Graph({ graph, dark, onOpen }) {
     } catch { setFailed(true); return; }
     setFailed(false);
     const lit = (n) => !style.current.find || n.name.toLowerCase().includes(style.current.find);
-    const fill = (n) => (n.id === style.current.picked ? "#fe640b" : !lit(n) ? "#88888855" : n.kind === "root" ? (style.current.dark ? "#cdd6f4" : "#4c4f69") : colorOf(n.id));
+    const fill = (n) => (n.id === style.current.picked ? "#fe640b" : !lit(n) ? "#88888855" : n.kind === "root" ? (style.current.dark ? "#cdd6f4" : "#4c4f69") : colorOf(n.path));
     g.width(el.clientWidth).height(el.clientHeight).nodeVal("size")
-      .nodeLabel((n) => escapeHtml(n.kind === "folder" ? `${n.id} (${n.count})` : n.name))
+      .nodeLabel((n) => escapeHtml(n.kind === "folder" ? `${n.path} (${n.count})` : n.name))
       .linkColor((l) => (l.tree ? (style.current.dark ? "#585b70" : "#bcc0cc") : "#fe640b"))
       .linkWidth((l) => (l.tree ? 1 : mode === "3D" ? 0.6 : 1.5))
       .onNodeClick((n) => {
         if (n.kind === "page") setPicked(n.id);
-        else if (n.kind === "folder") { setPicked(n.id); toggle(n.id); }
+        else if (n.kind === "folder") { setPicked(n.id); toggle(n.path); }
       });
     if (mode === "3D") g.nodeColor(fill).nodeOpacity(0.95).linkOpacity(0.6).showNavInfo(false);
     else g.nodeCanvasObjectMode(() => "replace").nodeCanvasObject((n, ctx, k) => {
@@ -111,13 +113,21 @@ export default function Graph({ graph, dark, onOpen }) {
     return () => { ro.disconnect(); g._destructor(); el.innerHTML = ""; fg.current = null; };
   }, [mode]);
 
+  // a picked page past the per-folder limit is drawn as well
+  const extra = useMemo(() => {
+    if (!titles.has(picked)) return null;
+    let dir = tree;
+    for (const part of picked.split("/").slice(0, -1)) dir = dir.folders.get(part);
+    return dir.pages.findIndex((p) => p.path === picked) >= PER_FOLDER ? picked : null;
+  }, [tree, titles, picked]);
+
   useEffect(() => {
     const g = fg.current;
     if (!g) return;
-    const data = view(tree, open, pages, links);
+    const data = view(tree, open, links, extra);
     // reuse node objects so opening a folder does not reshuffle the rest
     data.nodes = data.nodes.map((n) => {
-      const parent = memo.current.get(n.id.slice(0, Math.max(n.id.lastIndexOf("/"), 0)));
+      const parent = memo.current.get(n.path.slice(0, n.path.lastIndexOf("/") + 1));
       const old = memo.current.get(n.id) ?? (parent?.x === undefined ? {} : { x: parent.x + Math.random() * 20 - 10, y: parent.y + Math.random() * 20 - 10 });
       const next = Object.assign(old, n);
       memo.current.set(n.id, next);
@@ -128,7 +138,7 @@ export default function Graph({ graph, dark, onOpen }) {
     const fit = () => g.zoomToFit(400, 60);
     const timers = [700, 2000, 4000].map((ms) => setTimeout(fit, ms));
     return () => timers.forEach(clearTimeout);
-  }, [mode, tree, open, pages, links]);
+  }, [mode, tree, open, links, extra]);
 
   useEffect(() => {
     const g = fg.current;
