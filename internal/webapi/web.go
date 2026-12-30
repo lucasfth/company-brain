@@ -321,17 +321,16 @@ func (a *API) graph(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	hits, err := a.st.List(r.Context(), id, "", 500, false)
+	pages, err := a.st.GraphPages(r.Context(), id, 500)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	readable := make(map[string]bool, len(hits))
-	nodes := make([]graphNode, 0, len(hits))
-	for _, h := range hits {
-		readable[h.Path] = true
-		nodes = append(nodes, graphNode{Path: h.Path, Title: h.Title, Tags: []string{}})
+	readable := make(map[string]bool, len(pages))
+	for _, p := range pages {
+		readable[p.Path] = true
 	}
+	nodes := make([]graphNode, 0, len(pages))
 	// Collect links from every readable page's content.
 	links := []graphLink{}
 	seen := map[string]bool{}
@@ -346,22 +345,14 @@ func (a *API) graph(w http.ResponseWriter, r *http.Request) {
 		seen[key] = true
 		links = append(links, graphLink{Source: source, Target: target})
 	}
-	for _, h := range hits {
-		doc, err := a.st.Read(r.Context(), id, store.ReadInput{Path: h.Path})
-		if err != nil {
-			continue // vanished or unreadable between the two calls
-		}
-		tags := store.TagsOf(doc.Content)
+	for _, p := range pages {
+		tags := store.TagsOf(p.Content)
 		if tags == nil {
 			tags = []string{}
 		}
-		for i := range nodes {
-			if nodes[i].Path == doc.Path {
-				nodes[i].Tags = tags
-			}
-		}
-		for _, target := range linksIn(doc.Path, doc.Content) {
-			addLink(doc.Path, target)
+		nodes = append(nodes, graphNode{Path: p.Path, Title: p.Title, Tags: tags})
+		for _, target := range linksIn(p.Path, p.Content) {
+			addLink(p.Path, target)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes, "links": links})
