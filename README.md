@@ -18,6 +18,11 @@
   <a href="AGENTS.md">Agents</a>
 </p>
 
+<p align="center">
+  <a href="https://lucasfth.github.io/company-brain/"><img src="docs/demo.gif" width="900" alt="The web UI's graph view in 2D and 3D, with reads and writes pulsing through folders"></a><br>
+  <sub>The web UI with made-up data. <a href="https://lucasfth.github.io/company-brain/">Try the demo</a>.</sub>
+</p>
+
 ## Overview
 
 Every employee's assistant (Claude, ChatGPT, Cursor, Hermes, anything that speaks MCP) reads and writes the same knowledge base. Folder permissions control what each person sees, and every edit is kept. One static binary plus PostgreSQL. It runs on Docker, Kubernetes, bare metal or Azure.
