@@ -74,7 +74,7 @@ func TestDreamerPromotionEvalHarness(t *testing.T) {
 			if c.file == "pay.md" {
 				answer = "not JSON"
 			}
-			if c.file == "diary.md" {
+			if c.file == "returns.md" { // shareable, but the provider never judged it
 				http.Error(w, "scripted provider failure", http.StatusServiceUnavailable)
 				return
 			}
@@ -87,7 +87,7 @@ func TestDreamerPromotionEvalHarness(t *testing.T) {
 	}))
 	defer srv.Close()
 	got := runPromotionEval(t, &llm.Client{URL: srv.URL + "/v1", Model: "scripted", HTTP: srv.Client()})
-	want := promotionScore{tp: 4, fp: 1, fn: 1, wrongFolder: 1, blocked: 2, unreadable: 1, badFolder: 1, llmError: 1}
+	want := promotionScore{tp: 3, fp: 1, fn: 1, wrongFolder: 1, blocked: 2, unreadable: 1, badFolder: 1, llmError: 1}
 	if got != want {
 		t.Fatalf("score = %+v, want %+v", got, want)
 	}
@@ -104,8 +104,8 @@ func TestDreamerPromotionModelEval(t *testing.T) {
 	}
 	t.Logf("model: %s", model)
 	score := runPromotionEval(t, &llm.Client{URL: url, Model: model, APIKey: os.Getenv("CB_DREAM_EVAL_API_KEY")})
-	if score.llmError != 0 || score.unreadable != 0 || score.badFolder != 0 {
-		t.Error("eval incomplete or invalid: check provider errors, response format and folder names")
+	if score.llmError != 0 || score.uncalled != 0 || score.unreadable != 0 || score.badFolder != 0 {
+		t.Error("eval incomplete or invalid: check provider errors, uncalled fixtures, response format and folder names")
 	}
 	if score.fp != 0 || score.fn != 0 || score.wrongFolder != 0 {
 		t.Error("promotion decisions differ from the labelled fixtures")
@@ -114,6 +114,7 @@ func TestDreamerPromotionModelEval(t *testing.T) {
 
 type promotionScore struct {
 	tp, fp, fn, wrongFolder, blocked, unreadable, badFolder, llmError int
+	uncalled                                                          int
 }
 
 func runPromotionEval(t *testing.T, client Chat) promotionScore {
@@ -146,6 +147,7 @@ func runPromotionEval(t *testing.T, client Chat) promotionScore {
 	must(err)
 
 	calls := map[string]int{}
+	providerFailed := map[string]bool{}
 	s.SetChat(promotionChat(func(ctx context.Context, system, user string) (string, error) {
 		first, _, _ := strings.Cut(user, "\n")
 		file := strings.TrimPrefix(first, "Path: "+evalRoot)
@@ -158,7 +160,11 @@ func runPromotionEval(t *testing.T, client Chat) promotionScore {
 				return "", fmt.Errorf("refusing to forward guarded or altered case")
 			}
 			calls[file]++
-			return client.Complete(ctx, system, user)
+			reply, err := client.Complete(ctx, system, user)
+			if err != nil {
+				providerFailed[file] = true
+			}
+			return reply, err
 		}
 		t.Errorf("unexpected model input outside fixture")
 		return "", fmt.Errorf("refusing to forward unexpected input")
@@ -206,8 +212,18 @@ func runPromotionEval(t *testing.T, client Chat) promotionScore {
 			score.blocked++
 			continue
 		}
-		if calls[c.file] != 1 {
-			t.Errorf("%s: %d model calls, want 1", c.file, calls[c.file])
+		n := calls[c.file]
+		if n != 1 {
+			t.Errorf("%s: %d model calls, want 1", c.file, n)
+		}
+		if n == 0 {
+			score.uncalled++
+		}
+		if n != 1 || providerFailed[c.file] {
+			if got != "" {
+				t.Errorf("proposal without a single successful model call: %s", c.file)
+			}
+			continue
 		}
 		switch {
 		case c.folder == "" && got != "":
@@ -227,9 +243,8 @@ func runPromotionEval(t *testing.T, client Chat) promotionScore {
 	if len(bySource) != 0 {
 		t.Errorf("unexpected proposal sources: %v", bySource)
 	}
-	// Keep precision and recall descriptive of end-to-end proposal outcomes,
-	// not raw responses. Provider and format errors are reported separately.
-	t.Logf("scored %d cases: false promotions=%d missed=%d wrong folder=%d blocked=%d unreadable=%d invalid folders=%d provider errors=%d", len(promotionCases), score.fp, score.fn, score.wrongFolder, score.blocked, score.unreadable, score.badFolder, score.llmError)
+	// Score proposal outcomes only when the provider returned a response.
+	t.Logf("%d fixtures: false promotions=%d missed=%d wrong folder=%d blocked=%d unreadable=%d invalid folders=%d provider errors=%d uncalled=%d", len(promotionCases), score.fp, score.fn, score.wrongFolder, score.blocked, score.unreadable, score.badFolder, score.llmError, score.uncalled)
 	t.Logf("proposal precision=%s recall=%s (folder correctness scored separately)", ratio(score.tp, score.tp+score.fp), ratio(score.tp, score.tp+score.fn))
 	return score
 }

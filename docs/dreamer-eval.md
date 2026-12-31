@@ -35,11 +35,14 @@ synthetic fixtures and their fictional company context to the configured endpoin
 The report shows proposal precision and recall, plus counts of false promotions,
 missed promotions, and proposals to a different allowed folder than expected.
 Precision and recall count any proposal for a shareable note as a positive;
-folder correctness is scored separately. Provider errors, unreadable replies,
-and invalid folders are reported separately and fail the run rather than
-passing as safe decisions. Any decision mismatch also fails this small regression
-set. Record the model version, configuration and repo revision when comparing
-runs; this set is not an estimate of performance on real employee notes.
+folder correctness is scored separately. Provider errors and eligible fixtures
+that were never sent to the model are excluded from precision and recall. Both
+are reported separately and make a live run incomplete. Unreadable replies and
+invalid folders can still count as missed proposals for shareable notes, but
+are also reported separately and fail the run. Any decision mismatch also fails
+this small regression set. Record the model version, configuration and repo
+revision when comparing runs; this set is not an estimate of performance on
+real employee notes.
 
 To verify the harness without a model, use the same disposable database and run:
 
