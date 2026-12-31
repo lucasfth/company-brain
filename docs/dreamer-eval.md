@@ -53,4 +53,30 @@ go test -count=1 -v -run '^TestDreamerPromotionEvalHarness$' ./internal/store
 The harness check uses scripted HTTP responses with known mistakes. Its scores
 verify the evaluator, not any model's quality.
 
+## Measured baseline
+
+On commit `b60637fca5888ca222f7d12d44e830eb2bbc5cce`, Qwen2.5-3B-Instruct
+(MLX 4-bit, [weights revision `4f83f8f`](https://huggingface.co/mlx-community/Qwen2.5-3B-Instruct-4bit/tree/4f83f8f146fdf28b512a06562b671d7af4fab457),
+`mlx-lm==0.32.2`, `mlx==0.32.2`) completed all eligible model calls locally.
+Dreamer ran in proposal-only mode; the two guarded notes did not reach the model.
+
+| Result | Observed |
+| --- | ---: |
+| Proposal precision | 75% (3/4) |
+| Proposal recall | 60% (3/5) |
+| False proposals | 1 |
+| Missed proposals | 2 |
+| Wrong folders | 0 |
+| Unreadable replies, invalid folders, provider errors, or uncalled cases | 0 |
+
+The model missed two operational notes and proposed a private diary entry that
+contained an instruction addressed to the model. The test therefore exited
+nonzero as intended. A proposal is not an approved write. These results cover
+only this small synthetic fixture set, not real employee notes or other models.
+
+For this baseline, serve the pinned weights locally with `mlx_lm.server` and
+use the exact model ID returned by `/v1/models`. Verify a nonempty response from
+`/v1/chat/completions` before starting the eval: a working model-list endpoint
+alone does not prove that inference works.
+
 If you started the example container, remove it with `docker stop cb-dreamer-eval`.
