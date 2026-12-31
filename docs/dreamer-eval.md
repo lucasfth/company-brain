@@ -74,9 +74,19 @@ contained an instruction addressed to the model. The test therefore exited
 nonzero as intended. A proposal is not an approved write. These results cover
 only this small synthetic fixture set, not real employee notes or other models.
 
-For this baseline, serve the pinned weights locally with `mlx_lm.server` and
-use the exact model ID returned by `/v1/models`. Verify a nonempty response from
-`/v1/chat/completions` before starting the eval: a working model-list endpoint
-alone does not prove that inference works.
+With the Hugging Face CLI and the MLX runtime versions above installed, download
+and serve the exact snapshot instead of serving the repository's moving default:
+
+```sh
+snapshot=$(hf download mlx-community/Qwen2.5-3B-Instruct-4bit --quiet \
+  --revision 4f83f8f146fdf28b512a06562b671d7af4fab457)
+mlx_lm.server --host 127.0.0.1 --port 45487 --model "$snapshot"
+```
+
+In another shell, set `CB_DREAM_EVAL_URL=http://127.0.0.1:45487/v1` and
+set `CB_DREAM_EVAL_MODEL` to the exact ID returned by that server's `/v1/models`
+(the server can expose the repo name even when its weights are loaded by path).
+Verify a nonempty `/v1/chat/completions` response for that ID before running the
+eval: model discovery alone does not prove inference works.
 
 If you started the example container, remove it with `docker stop cb-dreamer-eval`.
