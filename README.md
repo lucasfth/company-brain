@@ -5,6 +5,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
   <a href="https://github.com/lucasfth/company-brain/actions/workflows/ci.yml"><img src="https://github.com/lucasfth/company-brain/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://mcprush.com/to/company-brain-mcp?ref=badge"><img src="https://mcprush.com/badge/company-brain-mcp/score.svg" alt="Company Brain MCP on mcprush"></a>
+  <a href="https://getaiatlas.com/projects/lucasfth/company-brain"><img src="https://img.shields.io/badge/AI--Atlas-Project-6759c7" alt="Company Brain on AI-Atlas"></a>
 </p>
 
 <p align="center">A self-hosted, MCP-native memory for a whole company.</p>
@@ -44,6 +45,10 @@ Every employee's assistant (Claude, ChatGPT, Cursor, Hermes, anything that speak
 - **Skills are documents.** Shared at `skills/<name>.md`, personal at `personal/<you>/skills/<name>.md`. The Dreamer never merges, splits or promotes one.
 
 Deploy, tools, search, the Dreamer, connectors, backups and OIDC are in the [setup guide](docs/setup.md). Agents start at [AGENTS.md](AGENTS.md).
+
+Company Brain uses interchangeable models for embeddings and Dreamer judgments. It enforces permissions, retains revisions and manages proposal review independently of the model.
+
+The [Dreamer promotion eval](docs/dreamer-eval.md) uses synthetic notes to measure false promotions, missed proposals and wrong-folder choices. It runs against a disposable database in the default proposal-only mode.
 
 ## Quick start
 
