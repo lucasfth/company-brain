@@ -245,6 +245,14 @@ Promotion needs a chat model at any OpenAI-compatible `/chat/completions` endpoi
 about your company with `admin_company_prompt`; the folder descriptions you set with
 `admin_folder` help it pick a destination.
 
+Put `<!-- dreamer: private -->` anywhere in a note to keep that revision out of
+the promotion model and the proposal queue. It is not a folder permission or a
+control for other Dreamer operations, and does not retract existing proposals.
+Dreamer also skips notes with recognizable verdict overrides and notes over
+8,000 Unicode code points rather than judging a prefix and copying the entire
+note. These checks do not detect all private content or embedded instructions;
+keep promotion in review mode and review the whole note before accepting it.
+
 | Variable | Example | |
 |---|---|---|
 | `LLM_URL` | `http://ollama:11434/v1` | Base URL; `/chat/completions` is appended |
