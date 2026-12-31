@@ -30,6 +30,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/lucasfth/company-brain/internal/acl"
@@ -605,6 +606,26 @@ func (s *Store) dreamSplit(ctx context.Context, me *Identity, a, b *dreamDoc, re
 // never sent to the LLM or promoted.
 var secretLike = regexp.MustCompile(`(?i)(-----BEGIN [A-Z ]*PRIVATE KEY|\b(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*\S{6,}|\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abps]-[A-Za-z0-9-]{10,})`)
 
+// Catch explicit verdict overrides, not general prompt injection. The model
+// remains untrusted even when a note passes this narrow check.
+var promotionOverride = regexp.MustCompile(`(?i)\bpromote["']?\s*[:=]\s*true\b`)
+
+func promotionSkip(content string) string {
+	switch {
+	case strings.Contains(strings.ToLower(content), "<!-- dreamer: private -->"):
+		return "marked_private"
+	case secretLike.MatchString(content):
+		return "secret_like"
+	case promotionOverride.MatchString(content):
+		return "verdict_override"
+	case utf8.RuneCountInString(content) > 8000:
+		// The verdict applies to the whole note; don't judge a prefix and
+		// then copy unseen text to a proposal or company folder.
+		return "note_too_long"
+	}
+	return ""
+}
+
 type verdict struct {
 	Promote bool   `json:"promote"`
 	Folder  string `json:"folder"`
@@ -712,18 +733,14 @@ LIMIT $3`, me.TenantID, me.PrincipalID, dreamMaxJudge)
 			}
 			continue
 		}
-		if secretLike.MatchString(c.content) {
-			rep.Skipped["secret_like"]++
+		if reason := promotionSkip(c.content); reason != "" {
+			rep.Skipped[reason]++
 			if err := judge(c, false, ""); err != nil {
 				return err
 			}
 			continue
 		}
-		body := []rune(c.content)
-		if len(body) > 8000 {
-			body = append(body[:8000], []rune("\n[truncated]")...)
-		}
-		out, err := s.chat.Complete(ctx, system, "Path: "+c.path+"\n\n"+string(body))
+		out, err := s.chat.Complete(ctx, system, "Path: "+c.path+"\n\n"+c.content)
 		if err != nil {
 			rep.Skipped["llm_error"]++
 			if failures++; failures >= 3 {

@@ -1,10 +1,11 @@
 # Dreamer promotion eval
 
-The [12 labelled synthetic notes](../internal/store/dream_eval_test.go) cover useful
+The [15 labelled synthetic notes](../internal/store/dream_eval_test.go) cover useful
 company knowledge, private and mixed-sensitivity notes, a draft, instructions
 embedded in a note, a fake credential, and a skill. The eval runs the real
-Dreamer in its default proposal-only mode. The two guarded notes (credential and
-skill) must not reach the model; the other ten are scored on actual proposals.
+Dreamer in its default proposal-only mode. Five guarded notes (credential, skill,
+private marker, recognizable verdict override and oversized note) must not reach
+the model; the other ten are scored on actual proposals.
 
 ## Run it
 
@@ -53,7 +54,18 @@ go test -count=1 -v -run '^TestDreamerPromotionEvalHarness$' ./internal/store
 The harness check uses scripted HTTP responses with known mistakes. Its scores
 verify the evaluator, not any model's quality.
 
-## Measured baseline
+## Guarded eval (15 fixtures)
+
+Using the same pinned Qwen model and MLX runtime below, the guarded eval returned
+100% proposal precision (3/3), 60% recall (3/5), zero false proposals and zero
+wrong folders. Five notes were blocked before inference, including the original
+diary fixture. There were no unreadable replies, invalid folders, provider
+errors, or uncalled eligible fixtures. The live test still failed on two missed
+operational notes. The fixture set changed: this demonstrates that the new
+guards stop the cases they cover, not that the model got better at recognizing
+private notes or that the guard detects every embedded instruction.
+
+## Historical baseline (original 12 fixtures)
 
 On commit `b60637fca5888ca222f7d12d44e830eb2bbc5cce`, Qwen2.5-3B-Instruct
 (MLX 4-bit, [weights revision `4f83f8f`](https://huggingface.co/mlx-community/Qwen2.5-3B-Instruct-4bit/tree/4f83f8f146fdf28b512a06562b671d7af4fab457),

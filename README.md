@@ -48,7 +48,7 @@ Deploy, tools, search, the Dreamer, connectors, backups and OIDC are in the [set
 
 Company Brain uses interchangeable models for embeddings and Dreamer judgments. It enforces permissions, retains revisions and manages proposal review independently of the model.
 
-The [Dreamer promotion eval](docs/dreamer-eval.md) uses synthetic notes to measure false promotions, missed proposals and wrong-folder choices. It runs against a disposable database in the default proposal-only mode.
+The [Dreamer promotion eval](docs/dreamer-eval.md) measures false proposals, missed proposals and wrong-folder choices in the default proposal-only mode. The [retrieval eval](docs/retrieval-eval.md) compares keyword, vector-only and hybrid search and checks that restricted results stay hidden. Both use synthetic notes and a disposable database.
 
 ## Quick start
 
