@@ -447,7 +447,7 @@ func New(st *store.Store, logger *slog.Logger) *mcp.Server {
 			tok, exp, err := st.CreateToken(ctx, id, in.User, in.Label, lvl, time.Duration(in.Days)*24*time.Hour)
 			return TokenOut{Token: tok, ExpiresAt: exp}, err
 		})
-	tool(s, "admin_setting", "Admin: set archive_after_days (30), audit_retention_days (365), audit_retention_bytes (0 = no cap), token_default_days (90), dream_enabled (1), dream_hour (2, UTC) or dream_promote (0 off, 1 propose for review, 2 write directly; default 1)", false,
+	tool(s, "admin_setting", "Admin: set archive_after_days (30), audit_retention_days (365), audit_retention_bytes (0 = no cap), token_default_days (90), dream_enabled (1), dream_hour (2, UTC) or dream_promote (0 off, 1 require review; legacy 2 also requires review)", false,
 		func(ctx context.Context, id *store.Identity, in SettingIn) (OK, error) {
 			return OK{true}, st.SetSetting(ctx, id, in.Key, in.Value)
 		})

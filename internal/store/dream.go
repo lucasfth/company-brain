@@ -627,9 +627,9 @@ func promotionSkip(content string) string {
 }
 
 type verdict struct {
+	Draft   string `json:"draft"`
 	Promote bool   `json:"promote"`
 	Folder  string `json:"folder"`
-	Reason  string `json:"reason"`
 }
 
 func parseVerdict(out string) (verdict, bool) {
@@ -645,7 +645,7 @@ func parseVerdict(out string) (verdict, bool) {
 }
 
 // dreamPromote judges personal notes changed since they were last judged.
-// dream_promote: 0 off, 1 propose for review (default), 2 write directly.
+// dream_promote: 0 off; 1 and legacy 2 both require human review.
 func (s *Store) dreamPromote(ctx context.Context, me *Identity, rep *DreamReport) error {
 	mode := s.settingVal(ctx, me.TenantID, "dream_promote", 1)
 	switch {
@@ -655,10 +655,8 @@ func (s *Store) dreamPromote(ctx context.Context, me *Identity, rep *DreamReport
 	case s.chat == nil:
 		rep.Promotion = "off (no LLM configured)"
 		return nil
-	case mode == 1:
-		rep.Promotion = "propose for review"
 	default:
-		rep.Promotion = "automatic"
+		rep.Promotion = "propose for review"
 	}
 	rows, err := s.DB.Query(ctx, `SELECT path, description FROM folders WHERE tenant_id=$1 AND starts_with(path, 'company/') ORDER BY path`, me.TenantID)
 	if err != nil {
@@ -692,7 +690,8 @@ You get one note from an employee's personal vault. Decide whether it holds know
 
 Choose the best folder from this list:
 ` + list.String() + `
-Reply with JSON only: {"promote": true or false, "folder": "<a folder from the list>", "reason": "<at most 15 words>"}`
+If promoting, write a standalone Markdown draft of at most 100 words containing only the shared knowledge. Omit private context, names, credentials, source title, source path, links to the original and remote embeds. Do not copy the full note. If in doubt, reject it.
+Reply with JSON only: {"promote": true or false, "folder": "<a folder from the list>", "draft": "<shareable Markdown or empty>"}`
 
 	rows, err = s.DB.Query(ctx, `
 SELECT d.id, d.path, d.current_rev, v.content
@@ -756,6 +755,9 @@ LIMIT $3`, me.TenantID, me.PrincipalID, dreamMaxJudge)
 		case v.Promote && !allowed[v.Folder]:
 			rep.Skipped["llm_bad_folder"]++
 			v.Promote = false
+		case v.Promote && !validPromotionDraft(c.path, c.content, v.Draft):
+			rep.Skipped["llm_bad_draft"]++
+			v.Promote = false
 		}
 		if !v.Promote {
 			if err := judge(c, false, ""); err != nil {
@@ -763,102 +765,24 @@ LIMIT $3`, me.TenantID, me.PrincipalID, dreamMaxJudge)
 			}
 			continue
 		}
-		target, err := s.promoteTarget(ctx, me.TenantID, c.id, c.path, v.Folder)
-		if err != nil {
-			return err
-		}
-		if target == "" {
-			rep.Skipped["target_taken"]++
-			if err := judge(c, false, ""); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := s.promote(ctx, me, mode, c.path, c.content, target, v.Reason, rep); err != nil {
+		target := v.Folder + "shared-" + strings.ToLower(NewToken()[3:15]) + ".md"
+		if err := s.queuePromotion(ctx, me, c.id, c.rev, c.path, target, strings.TrimSpace(v.Draft)); err != nil {
 			if errors.Is(err, ErrConflict) {
 				rep.Skipped["edited_meanwhile"]++
 				continue
 			}
 			return err
 		}
-		if err := judge(c, true, target); err != nil {
-			return err
-		}
+		rep.Proposed = append(rep.Proposed, DreamAction{From: []string{c.path}, To: target})
+		s.Audit(ctx, me, "dream_propose", target, nil)
 	}
 	return nil
 }
 
-// promoteTarget picks the company path for a personal note: the path it was
-// promoted to before, else the same file name in the chosen folder, else
-// the file name with the owner appended. "" means both are taken.
-func (s *Store) promoteTarget(ctx context.Context, tenant, docID int64, src, folder string) (string, error) {
-	var prev string
-	err := s.DB.QueryRow(ctx, `SELECT target FROM dream_judgements WHERE doc_id=$1 AND promote AND target <> '' ORDER BY rev DESC LIMIT 1`, docID).Scan(&prev)
-	if err == nil {
-		return prev, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", err
-	}
-	owner, _ := acl.PersonalOwner(src)
-	base := path.Base(src)
-	ext := path.Ext(base)
-	for _, p := range []string{folder + base, folder + strings.TrimSuffix(base, ext) + "-" + owner + ext} {
-		var taken bool
-		if err := s.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM documents WHERE tenant_id=$1 AND path=$2 AND purged_at IS NULL)
-			OR EXISTS (SELECT 1 FROM proposals WHERE tenant_id=$1 AND path=$2 AND status='open')`, tenant, p).Scan(&taken); err != nil {
-			return "", err
-		}
-		if !taken {
-			return p, nil
-		}
-	}
-	return "", nil
+func validPromotionDraft(sourcePath, source, draft string) bool {
+	draft = strings.TrimSpace(draft)
+	return draft != "" && norm(draft) != norm(source) && !strings.Contains(draft, sourcePath) && promotionSkip(draft) == ""
 }
-
-func (s *Store) promote(ctx context.Context, me *Identity, mode int, src, content, target, why string, rep *DreamReport) error {
-	owner, _ := acl.PersonalOwner(src)
-	content = strings.TrimRight(content, "\n") + fmt.Sprintf("\n\n---\n\nPromoted from %s's personal notes %s on %s.\n", owner, dreamMark, rep.Day)
-	reason := "dreamer: promoted from " + src
-	if why != "" {
-		reason += " (" + why + ")"
-	}
-	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		var cur int
-		var author *int64
-		err := tx.QueryRow(ctx, `SELECT d.current_rev, v.author_id FROM documents d JOIN versions v ON v.doc_id=d.id AND v.rev=d.current_rev
-			WHERE d.tenant_id=$1 AND d.path=$2 AND d.purged_at IS NULL`, me.TenantID, target).Scan(&cur, &author)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		exists := err == nil
-		// A newer proposal or write replaces the Dreamer's own open proposal.
-		if _, err := tx.Exec(ctx, `UPDATE proposals SET status='withdrawn', decided_by=$3, decided_at=now(), decision_note='superseded by the Dreamer'
-			WHERE tenant_id=$1 AND path=$2 AND proposer_id=$3 AND status='open'`, me.TenantID, target, me.PrincipalID); err != nil {
-			return err
-		}
-		// Never overwrite a company note a person has edited since.
-		direct := mode >= 2 && (!exists || (author != nil && *author == me.PrincipalID))
-		action := DreamAction{From: []string{src}, To: target, Reason: why}
-		if direct {
-			if _, err := writeVersion(ctx, tx, me, target, content, &cur, reason, 0); err != nil {
-				return err
-			}
-			rep.Promoted = append(rep.Promoted, action)
-			s.Audit(ctx, me, "dream_promote", target, map[string]any{"from": src})
-			return nil
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO proposals (tenant_id, path, base_rev, content, reason, proposer_id) VALUES ($1,$2,$3,$4,$5,$6)`,
-			me.TenantID, target, cur, content, reason, me.PrincipalID); err != nil {
-			return err
-		}
-		rep.Proposed = append(rep.Proposed, action)
-		s.Audit(ctx, me, "dream_propose", target, map[string]any{"from": src})
-		return nil
-	})
-}
-
-// --- report -------------------------------------------------------------------
 
 func (s *Store) dreamActivity(ctx context.Context, tenant, prevMark int64, rep *DreamReport) (int64, error) {
 	var mark int64

@@ -213,21 +213,24 @@ Switching to a model with a different `EMBED_DIM` re-embeds everything; run
 
 ### The Dreamer
 
-Every night (at `dream_hour`, UTC, default 02) each company gets one fully automatic pass. Nobody
-has to approve it, and nothing is deleted: every change is a new revision, so the earlier text
-stays readable through `history` and `as_of`.
+Every night (at `dream_hour`, UTC, default 02) each company gets one automatic pass. Merges and
+splits create revisions rather than deleting the earlier text. Sharing a personal draft requires
+two reviews.
 
 - **Merge.** A note whose every paragraph also appears in a note next to it is superseded by a
   short stub that links to the fuller note.
 - **Split.** Two notes that share several long paragraphs get the shared part moved into one new
   `shared-….md` note that both link to.
-- **Promote.** Personal notes that an LLM judges useful to the whole company are copied into
-  the company folder it picks. By default they become proposals for whoever has write access
-  there; set `dream_promote` to `2` to write them directly, or `0` to turn promotion off. Notes
-  that look like they contain credentials are never sent to the LLM and never promoted. A note
-  is judged once per revision, and an hour after its last edit at the earliest. Skills
-  (`skills/` and `personal/<name>/skills/`) are procedures, not notes: they are never merged,
-  split or promoted.
+- **Promote.** Dreamer asks the model for a standalone draft without private context, not a
+  copy of the note. In **Proposals → Shared drafts**, the source owner sees the exact draft
+  and destination and may release or withdraw it. Only after release can a different user
+  with destination write access review and publish that exact draft. Review never grants
+  access to the original. The store rejects stale source revisions and existing destinations;
+  drafts and destinations are not editable in place. Model sanitization is best effort, so the
+  owner should withdraw anything unsuitable. Review is through a signed-in web session, not
+  an MCP token. Set `dream_promote=0` to turn promotion off; both `1` (default) and legacy `2`
+  require these reviews. Notes are judged once per revision after an hour; skills and notes
+  with recognizable credentials are excluded.
 - **Report.** A dense daily summary of what changed and why, plus activity counts and open
   proposals, written to `dreams/<date>.md`. That folder is sealed, so only admins see it.
 
@@ -249,8 +252,10 @@ Put `<!-- dreamer: private -->` anywhere in a note to keep that revision out of
 the promotion model and the proposal queue. It is not a folder permission or a
 control for other Dreamer operations, and does not retract existing proposals.
 Dreamer also skips notes with recognizable verdict overrides and notes over
-8,000 Unicode code points rather than judging a prefix and copying the entire
-note. These checks do not detect all private content or embedded instructions;
+8,000 Unicode code points rather than judging a prefix. Migration 0007 withdraws pending
+legacy raw-copy proposals without deleting their history. To reconsider one, save a new
+source revision. Already-published copies are not retracted. Stop old Dreamer instances
+before migrating; an old binary still implements the old direct-write behavior. These checks do not detect all private content or embedded instructions;
 keep promotion in review mode and review the whole note before accepting it.
 
 | Variable | Example | |

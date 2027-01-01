@@ -25,8 +25,11 @@ type Proposal struct {
 	// CanDecide is true when the caller holds write on the path and may
 	// accept the proposal. CanWithdraw is true when the caller proposed it
 	// and may withdraw it (Decide with accept=false). Set by Proposals.
-	CanDecide   bool `json:"can_decide"`
-	CanWithdraw bool `json:"can_withdraw"`
+	CanDecide   bool   `json:"can_decide"`
+	CanWithdraw bool   `json:"can_withdraw"`
+	CanRelease  bool   `json:"can_release,omitempty"`
+	Stage       string `json:"stage,omitempty"`
+	SourcePath  string `json:"source_path,omitempty"` // owner projection only
 }
 
 // Proposals lists open proposals the caller may decide (write access on the
@@ -35,7 +38,7 @@ func (s *Store) Proposals(ctx context.Context, id *Identity, withContent bool) (
 	rows, err := s.DB.Query(ctx, `
 		SELECT p.id, p.path, p.base_rev, pr.name, p.reason, p.status, p.created_at, p.content
 		FROM proposals p JOIN principals pr ON pr.id = p.proposer_id
-		WHERE p.tenant_id=$1 AND p.status='open' ORDER BY p.created_at LIMIT 500`, id.TenantID)
+		WHERE p.tenant_id=$1 AND p.status='open' AND NOT (pr.is_system AND p.reason LIKE 'dreamer: promoted from %') ORDER BY p.created_at LIMIT 500`, id.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +63,11 @@ func (s *Store) Proposals(ctx context.Context, id *Identity, withContent bool) (
 		p.CanWithdraw = p.Proposer == id.Name
 		out = append(out, p)
 	}
+	reviews, err := s.promotionProposals(ctx, id, withContent)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, reviews...)
 	s.Audit(ctx, id, "proposals", "", map[string]any{"count": len(out)})
 	return out, nil
 }
@@ -68,13 +76,20 @@ func (s *Store) Proposals(ctx context.Context, id *Identity, withContent bool) (
 // and fails with ErrConflict if the document moved past the proposal's base.
 // The proposer may withdraw their own proposal with accept=false.
 func (s *Store) Decide(ctx context.Context, id *Identity, pid int64, accept bool, note string) (*WriteResult, error) {
+	action := "reject"
+	if accept {
+		action = "accept"
+	}
+	if res, handled, err := s.decidePromotion(ctx, id, pid, action); handled || err != nil {
+		return res, err
+	}
 	var res *WriteResult
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		var path, content, reason, status string
 		var base int
 		var proposer int64
 		err := tx.QueryRow(ctx, `SELECT path, content, reason, base_rev, proposer_id, status FROM proposals
-			WHERE id=$1 AND tenant_id=$2 FOR UPDATE`, pid, id.TenantID).Scan(&path, &content, &reason, &base, &proposer, &status)
+			WHERE id=$1 AND tenant_id=$2 AND NOT (reason LIKE 'dreamer: promoted from %' AND EXISTS (SELECT 1 FROM principals WHERE id=proposer_id AND is_system)) FOR UPDATE`, pid, id.TenantID).Scan(&path, &content, &reason, &base, &proposer, &status)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}

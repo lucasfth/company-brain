@@ -15,7 +15,9 @@
 <td>{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
 <td>{{if .Reason}}{{.Reason}}{{else}}—{{end}}</td>
 <td>
-{{if .CanDecide}}
+{{if .Stage}}
+<a href="/admin/proposals?view={{.ID}}">Review exact draft</a>
+{{else if .CanDecide}}
 <form class="inline" method="post" action="/admin/proposals">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="action" value="accept">

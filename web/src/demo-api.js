@@ -46,7 +46,12 @@ docs.get("company/eng/deploys.md").push({ rev: 2, author: "mira", content: "# De
 
 // proposals: id -> {path, proposer, base_rev, reason, content, status}
 const proposals = new Map();
-let nextProposalId = 1;
+let nextProposalId = 2;
+const sharedDraft = {
+  id: 1, owner: "jonas", source: "personal/jonas/notes.md", sourceRev: 1,
+  path: "company/eng/on-call-handoff.md", content: "# On-call handoff\n\nLink the latest incident notes and name the next person on call.",
+  state: "private", created_at: now(),
+};
 
 // --- permissions ---
 // mira is an admin (read+write everywhere). jonas can read company/, propose
@@ -236,6 +241,15 @@ export function writePage(path, content, expectedRev, reason) {
 
 export function getProposals() {
   const out = [];
+  const p = sharedDraft;
+  if (docs.get(p.source)?.at(-1)?.rev === p.sourceRev && ["private", "released"].includes(p.state)) {
+    const owner = currentUser === p.owner;
+    if (owner || (p.state === "released" && levelFor(currentUser, p.path) === "write")) {
+      out.push({ id: p.id, path: p.path, content: p.content, proposer: "Dreamer", created_at: p.created_at,
+        stage: owner ? "source_review" : "destination_review", source_path: owner ? p.source : undefined, can_release: owner && p.state === "private",
+        can_decide: !owner, can_withdraw: owner });
+    }
+  }
   for (const p of proposals.values()) {
     if (p.status !== "open") continue;
     const level = levelFor(currentUser, p.path);
@@ -250,8 +264,27 @@ export function getProposals() {
   return Promise.resolve({ proposals: out });
 }
 
-export function decideProposal(id, accept, note) {
+export async function releaseProposal(id) {
   requireCsrf();
+  const p = sharedDraft;
+  if (id !== p.id || currentUser !== p.owner || p.state !== "private") fail(404, "not found");
+  if (docs.get(p.source)?.at(-1)?.rev !== p.sourceRev) fail(409, "source changed");
+  p.state = "released";
+  return { status: "released" };
+}
+
+export async function decideProposal(id, accept, note) {
+  requireCsrf();
+  if (id === sharedDraft.id) {
+    const p = sharedDraft;
+    const owner = currentUser === p.owner;
+    if (!((owner && ["private", "released"].includes(p.state)) || (!owner && p.state === "released" && levelFor(currentUser, p.path) === "write"))) fail(404, "not found");
+    if (owner && accept) fail(403, "denied");
+    if (accept && (docs.has(p.path) || docs.get(p.source)?.at(-1)?.rev !== p.sourceRev)) fail(409, "draft is stale");
+    p.state = accept ? "accepted" : owner ? "withdrawn" : "rejected";
+    if (accept) addDoc(p.path, "Dreamer", p.content, 0);
+    return { status: p.state, path: p.path };
+  }
   const p = proposals.get(id);
   if (!p) return Promise.reject(new ApiError(404, "not found"));
   const level = levelFor(currentUser, p.path);

@@ -13,7 +13,7 @@ import Tree from "./PageTree";
 import { buildTree } from "./tree";
 import { DiffView } from "./diff";
 import { render, setLinkResolver } from "./markdown";
-import { ApiError, decideProposal, getGraph, getHistory, getMe, getPage, getProposals, logout, search, setCsrf, writePage } from "./api";
+import { releaseProposal, ApiError, decideProposal, getGraph, getHistory, getMe, getPage, getProposals, logout, search, setCsrf, writePage } from "./api";
 
 const DEMO = typeof __DEMO__ !== "undefined" && __DEMO__;
 // The demo build swaps ./api for ./demo-api at build time (vite alias);
@@ -89,7 +89,7 @@ function Page({ path, go, onRefreshPages }) {
       const missing = (e) => { if (e instanceof ApiError && e.status === 404) return null; throw e; };
       const [found, h, props] = await Promise.all([getPage(path).catch(missing), getHistory(path).catch(missing), getProposals()]);
       if (n !== latestLoad.current) return;
-      const mine = (props.proposals ?? []).filter((p) => p.path === path);
+      const mine = (props.proposals ?? []).filter((p) => !p.stage && p.path === path);
       if (!found && !mine.length) throw new ApiError(404, "not found");
       // A proposed new page has no document yet: diff against an empty one.
       const d = found ?? { rev: 0, content: "", can: "read" };
@@ -256,6 +256,37 @@ function DemoBanner({ onSwitch }) {
   );
 }
 
+function SharedDrafts({ drafts, onChange, onOpenSource }) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  if (!drafts.length && !notice) return null;
+  const decide = async (p, action) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await (action === "release" ? releaseProposal(p.id) : decideProposal(p.id, action === "publish", ""));
+      setNotice({ text: { release: "Sent for destination review. Nothing published.", publish: "Draft published.", reject: "Draft closed." }[action] });
+    } catch (e) {
+      setNotice({ error: true, text: e.status === 409 ? "The source or destination changed. No approval was recorded." : e.message });
+    } finally { await onChange(); setBusy(false); }
+  };
+  return <section aria-label="Shared drafts" className="space-y-3 px-4 pt-4">
+    <h2 className="text-base font-semibold">Shared drafts</h2>
+    {notice && <p role={notice.error ? "alert" : "status"} className="text-sm">{notice.text}</p>}
+    {drafts.map((p) => <Card key={p.id} className="block space-y-3 p-3 text-sm">
+      <p className="font-medium">{p.stage === "source_review" ? p.can_release ? "Private review · only you can release this draft" : "Waiting for destination review" : "Destination review · ready to publish"}</p>
+      <p className="break-all text-muted-foreground">Destination: {p.path}</p>
+      <pre aria-label="Exact proposed text" className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted p-3 text-xs">{p.content}</pre>
+      <div className="flex flex-wrap gap-2">
+        {p.source_path && <Button size="sm" variant="outline" disabled={busy} onClick={() => onOpenSource(p.source_path)}>Open my source note</Button>}
+        {p.can_release && <Button size="sm" disabled={busy} onClick={() => decide(p, "release")}>Send for destination review</Button>}
+        {p.can_decide && <Button size="sm" disabled={busy} onClick={() => decide(p, "publish")}>Publish draft</Button>}
+        {(p.can_decide || p.can_withdraw) && <Button size="sm" variant="outline" disabled={busy} onClick={() => decide(p, "reject")}>{p.can_withdraw ? "Withdraw draft" : "Reject draft"}</Button>}
+      </div>
+    </Card>)}
+  </section>;
+}
+
 export default function App() {
   const [me, setMe] = useState(null);
   const [authState, setAuthState] = useState("loading"); // loading | signed-out | signed-in
@@ -304,9 +335,16 @@ export default function App() {
   const pages = useMemo(() => graph?.nodes ?? [], [graph]);
   const tree = useMemo(() => buildTree(pages), [pages]);
 
+  const proposalRequest = useRef(0);
+  const refreshProposals = useCallback(async () => {
+    const request = ++proposalRequest.current;
+    const list = await getProposals().then((r) => r.proposals ?? []).catch(() => []);
+    if (request === proposalRequest.current) setProposals(list);
+  }, []);
   useEffect(() => {
-    if (authState === "signed-in" && view === "proposals") getProposals().then((r) => setProposals(r.proposals ?? [])).catch(() => setProposals([]));
-  }, [authState, view]);
+    if (authState === "signed-in" && view === "proposals") refreshProposals();
+    return () => { proposalRequest.current++; };
+  }, [authState, view, demoNonce, refreshProposals]);
 
   useEffect(() => {
     if (authState !== "signed-in" || view !== "search" || !q.trim()) { setHits([]); return; }
@@ -334,7 +372,8 @@ export default function App() {
   // mock's csrf token changes with the user, so boot() must run after
   // setDemoUser; the nonce forces the data effects to re-run.
   const switchDemoUser = useCallback(() => {
-    setPath(null); setQ(""); setHits([]); setView("graph");
+    proposalRequest.current++;
+    setProposals([]); setPath(null); setQ(""); setHits([]); setView("graph");
     setDemoNonce((n) => n + 1);
     boot();
   }, [boot]);
@@ -381,14 +420,15 @@ export default function App() {
               onOpen={(p) => go("page", p)}
             />
           )}
-          {view === "proposals" && (
+          {view === "proposals" && (<>
+            <SharedDrafts key={demoNonce} drafts={proposals.filter((p) => p.stage)} onOpenSource={(source) => go("page", source)} onChange={async () => { await refreshProposals(); refreshPages(); }} />
             <IssueList1
-              heading="Waiting for review"
-              items={proposals.map((p) => ({ path: `${p.path}#proposal-${p.id}`, title: p.path, snippet: `Proposed by ${p.proposer}${p.reason ? `: ${p.reason}` : ""}` }))}
+              heading="Edits waiting for review"
+              items={proposals.filter((p) => !p.stage).map((p) => ({ path: `${p.path}#proposal-${p.id}`, title: p.path, snippet: `Proposed by ${p.proposer}${p.reason ? `: ${p.reason}` : ""}` }))}
               filters={[]}
               onOpen={(key) => go("page", key.replace(/#proposal-\d+$/, ""))}
             />
-          )}
+          </>)}
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>

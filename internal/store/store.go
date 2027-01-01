@@ -175,8 +175,14 @@ func (s *Store) Authenticate(ctx context.Context, tok string) (*Identity, error)
 }
 
 func (s *Store) loadPolicy(ctx context.Context, id *Identity, cap acl.Level) error {
+	return loadPolicy(ctx, s.DB, id, cap)
+}
+
+func loadPolicy(ctx context.Context, db interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, id *Identity, cap acl.Level) error {
 	id.Policy = acl.Policy{Admin: id.Admin, Cap: cap}
-	rows, err := s.DB.Query(ctx, `SELECT path FROM folders WHERE tenant_id=$1 AND sealed`, id.TenantID)
+	rows, err := db.Query(ctx, `SELECT path FROM folders WHERE tenant_id=$1 AND sealed`, id.TenantID)
 	if err != nil {
 		return err
 	}
@@ -184,7 +190,7 @@ func (s *Store) loadPolicy(ctx context.Context, id *Identity, cap acl.Level) err
 	if err != nil {
 		return err
 	}
-	rows, err = s.DB.Query(ctx, `
+	rows, err = db.Query(ctx, `
 		SELECT g.prefix, g.level FROM grants g
 		WHERE g.subject_id = $1
 		   OR g.subject_id IN (SELECT m.group_id FROM memberships m

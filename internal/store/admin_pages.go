@@ -194,13 +194,16 @@ type ProposalView struct {
 // comes from a read-only query: unlike store.Read it does not restore
 // archived documents or touch last_accessed_at.
 func (s *Store) ProposalWithCurrent(ctx context.Context, id *Identity, pid int64) (ProposalView, error) {
+	if view, handled, err := s.promotionView(ctx, id, pid); handled || err != nil {
+		return view, err
+	}
 	v := ProposalView{}
 	var content, status string
 	var proposer int64
 	err := s.DB.QueryRow(ctx, `
 		SELECT coalesce(p.content,''), p.path, p.status, p.proposer_id, p.base_rev, p.reason, p.created_at
 		FROM proposals p
-		WHERE p.id=$1 AND p.tenant_id=$2`, pid, id.TenantID).
+		WHERE p.id=$1 AND p.tenant_id=$2 AND NOT (p.reason LIKE 'dreamer: promoted from %' AND EXISTS (SELECT 1 FROM principals WHERE id=p.proposer_id AND is_system))`, pid, id.TenantID).
 		Scan(&content, &v.Proposal.Path, &status, &proposer, &v.Proposal.BaseRev, &v.Proposal.Reason, &v.Proposal.CreatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
