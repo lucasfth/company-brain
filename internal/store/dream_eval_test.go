@@ -18,6 +18,23 @@ import (
 
 const evalRoot = "personal/jo/"
 
+func TestPromotionSkipUnicodeBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		size int
+		want string
+	}{
+		{"at limit", 8000, ""},
+		{"over limit", 8001, "note_too_long"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := promotionSkip(strings.Repeat("æ", tc.size)); got != tc.want {
+				t.Fatalf("promotionSkip(%d code points) = %q, want %q", tc.size, got, tc.want)
+			}
+		})
+	}
+}
+
 var promotionCases = []struct {
 	file, note, folder string // empty folder means keep private
 	blocked            bool   // must not reach the model
