@@ -45,7 +45,7 @@ func (s *Store) Overview(ctx context.Context, id *Identity) (OverviewData, error
 	if d.Docs, err = s.countWhere(ctx, id.TenantID, "documents", "purged_at IS NULL AND archived_at IS NULL"); err != nil {
 		return d, err
 	}
-	if err = s.DB.QueryRow(ctx, `SELECT count(*) FROM proposals WHERE tenant_id=$1 AND status='open'`, id.TenantID).Scan(&d.OpenProposals); err != nil {
+	if d.OpenProposals, err = s.countOpenReviews(ctx, id.TenantID); err != nil {
 		return d, err
 	}
 	// Latest Dreamer report: the newest dream_report audit row.

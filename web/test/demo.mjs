@@ -53,6 +53,10 @@ const pageList = async () => (await page.locator("[data-page]").allTextContents(
 for (const shut = page.locator("[data-folder][aria-expanded=false]"); await shut.count();) await shut.first().click();
 const miraPages = await pageList();
 log("mira sidebar pages:", miraPages.length);
+await page.locator("[data-page='company/eng/on-call-handoff.md']").click();
+const [publishedTitle, publishedBody] = exact.split("\n\n");
+await page.locator("article").getByRole("heading", { name: publishedTitle.slice(2), exact: true }).waitFor();
+await page.locator("article").getByText(publishedBody, { exact: true }).waitFor();
 
 // open a page from the sidebar
 await page.click("[data-page='company/handbook/onboarding.md']");

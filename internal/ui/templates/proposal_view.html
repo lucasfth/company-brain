@@ -33,8 +33,8 @@ against revision {{.View.Proposal.BaseRev}}.</p>
 <form method="post" action="/admin/proposals">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <input type="hidden" name="proposal_id" value="{{.View.Proposal.ID}}">
-<p><label for="decide-note">Decision note (optional)</label>
-<input id="decide-note" name="note" maxlength="500"></p>
+{{if not .View.Proposal.Stage}}<p><label for="decide-note">Decision note (optional)</label>
+<input id="decide-note" name="note" maxlength="500"></p>{{end}}
 <p>
 {{if .View.Proposal.CanRelease}}<button type="submit" name="action" value="release">Send for destination review</button>{{end}}
 {{if or (not .View.Proposal.Stage) .View.Proposal.CanDecide}}<button type="submit" name="action" value="accept">{{if .View.Proposal.Stage}}Publish draft{{else}}Accept{{end}}</button>{{end}}

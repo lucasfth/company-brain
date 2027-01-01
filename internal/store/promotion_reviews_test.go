@@ -160,12 +160,56 @@ func TestPromotionReviewBoundary(t *testing.T) {
 		t.Fatalf("overwrote destination: %+v", doc)
 	}
 
+	events, _, err := s.RecentActivity(ctx, writer, 0)
+	must(err)
+	publishedPath := "company/ops/shared-happy.md"
+	writes := 0
+	for _, event := range events {
+		if event.Path == publishedPath && event.Kind == "write" {
+			writes++
+		}
+	}
+	if writes != 1 {
+		t.Fatalf("publication write events = %d", writes)
+	}
+
+	// Both ends can be purged without leaving draft content behind.
+	_, err = s.Purge(ctx, admin, publishedPath, "test purge")
+	must(err)
+	var content string
+	must(s.DB.QueryRow(ctx, `SELECT draft FROM promotion_reviews WHERE destination=$1`, publishedPath).Scan(&content))
+	if content != "" {
+		t.Fatal("destination purge retained draft")
+	}
+	purgeSource, unpublished, purgeID := queue("source-purge")
+	_, err = s.ReleasePromotion(ctx, owner, purgeID)
+	must(err)
+	_, err = s.Purge(ctx, admin, purgeSource, "test purge")
+	must(err)
+	var state string
+	must(s.DB.QueryRow(ctx, `SELECT draft,state FROM promotion_reviews WHERE id=$1`, purgeID).Scan(&content, &state))
+	if content != "" || state != "withdrawn" {
+		t.Fatalf("purge did not erase and close the draft: state=%s", state)
+	}
+	_, err = s.Decide(ctx, writer, purgeID, true, "")
+	check(err, ErrNotFound)
+	_, err = s.Read(ctx, writer, ReadInput{Path: unpublished})
+	check(err, ErrNotFound)
+
 	var legacy int64
 	must(s.DB.QueryRow(ctx, `INSERT INTO proposals (tenant_id,path,base_rev,content,reason,proposer_id) VALUES ($1,'company/ops/legacy.md',0,$2,'dreamer: promoted from personal/owner/legacy.md',$3) RETURNING id`, admin.TenantID, secret, sys.PrincipalID).Scan(&legacy))
 	_, err = s.ProposalWithCurrent(ctx, writer, legacy)
 	check(err, ErrNotFound)
 	_, err = s.Decide(ctx, writer, legacy, true, "")
 	check(err, ErrNotFound)
+	_, err = s.Write(ctx, owner, WriteInput{Path: "personal/owner/legacy.md", Content: secret})
+	must(err)
+	_, err = s.Purge(ctx, admin, "personal/owner/legacy.md", "test purge")
+	must(err)
+	must(s.DB.QueryRow(ctx, `SELECT content FROM proposals WHERE id=$1`, legacy).Scan(&content))
+	if content != "" {
+		t.Fatal("source purge retained legacy raw proposal")
+	}
 }
 
 func TestValidPromotionDraft(t *testing.T) {

@@ -33,7 +33,7 @@ func (s *Store) RecentActivity(ctx context.Context, id *Identity, after int64) (
 		return out, cursor, nil
 	}
 	rows, err := s.DB.Query(ctx, `SELECT id, CASE action WHEN 'read' THEN 'read' ELSE 'write' END, path FROM audit
-		WHERE tenant_id=$1 AND id>$2 AND action IN ('read','write','proposal_accepted') AND path<>''
+		WHERE tenant_id=$1 AND id>$2 AND action IN ('read','write','proposal_accepted','promotion_accepted') AND path<>''
 		ORDER BY id LIMIT $3`, id.TenantID, after, activityBatch)
 	if err != nil {
 		return nil, 0, err

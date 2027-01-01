@@ -697,8 +697,11 @@ Reply with JSON only: {"promote": true or false, "folder": "<a folder from the l
 SELECT d.id, d.path, d.current_rev, v.content
 FROM documents d
 JOIN versions v ON v.doc_id = d.id AND v.rev = d.current_rev
+JOIN principals owner ON owner.tenant_id=d.tenant_id AND owner.name=split_part(d.path,'/',2)
+  AND owner.kind='user' AND owner.disabled_at IS NULL AND NOT owner.is_system
 LEFT JOIN dream_judgements j ON j.doc_id = d.id AND j.rev = d.current_rev
-WHERE d.tenant_id=$1 AND starts_with(d.path, 'personal/') AND d.purged_at IS NULL AND d.archived_at IS NULL
+WHERE d.tenant_id=$1 AND starts_with(d.path, 'personal/') AND split_part(d.path,'/',3) <> ''
+  AND d.purged_at IS NULL AND d.archived_at IS NULL
   AND j.doc_id IS NULL AND v.author_id IS DISTINCT FROM $2
   AND d.updated_at < now() - interval '1 hour'  -- let drafts settle
 ORDER BY d.updated_at
@@ -805,7 +808,7 @@ func (s *Store) dreamActivity(ctx context.Context, tenant, prevMark int64, rep *
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	err = s.DB.QueryRow(ctx, `SELECT count(*) FROM proposals WHERE tenant_id=$1 AND status='open'`, tenant).Scan(&rep.OpenProposals)
+	rep.OpenProposals, err = s.countOpenReviews(ctx, tenant)
 	return mark, err
 }
 

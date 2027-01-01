@@ -10,12 +10,22 @@ import (
 	"github.com/lucasfth/company-brain/internal/acl"
 )
 
+// Serialize promotion transitions with purge before taking either document or
+// review row locks. A purge cannot miss a concurrently queued draft.
+func lockPromotionChanges(ctx context.Context, tx pgx.Tx, tenant int64) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, int32(0x43425052), int32(tenant))
+	return err
+}
+
 func (s *Store) queuePromotion(ctx context.Context, me *Identity, sourceID int64, sourceRev int, sourcePath, destination, draft string) error {
 	owner, ok := acl.PersonalOwner(sourcePath)
 	if !ok {
 		return ErrInvalid
 	}
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		if err := lockPromotionChanges(ctx, tx, me.TenantID); err != nil {
+			return err
+		}
 		var rev int
 		err := tx.QueryRow(ctx, `SELECT current_rev FROM documents WHERE id=$1 AND tenant_id=$2 AND path=$3 AND purged_at IS NULL FOR UPDATE`, sourceID, me.TenantID, sourcePath).Scan(&rev)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -83,6 +93,15 @@ func (p promotionReview) view(id *Identity, withContent bool) (Proposal, bool) {
 	return v, true
 }
 
+// countOpenReviews is for tenant-wide admin reports, not a caller's proposal list.
+func (s *Store) countOpenReviews(ctx context.Context, tenant int64) (n int, err error) {
+	err = s.DB.QueryRow(ctx, `SELECT
+  (SELECT count(*) FROM proposals WHERE tenant_id=$1 AND status='open') +
+  (SELECT count(*) FROM promotion_reviews p JOIN documents d ON d.id=p.source_id AND d.tenant_id=p.tenant_id
+   WHERE p.tenant_id=$1 AND p.state IN ('private','released') AND d.current_rev=p.source_rev AND d.path=p.source_path AND d.purged_at IS NULL)`, tenant).Scan(&n)
+	return
+}
+
 func (s *Store) promotionProposals(ctx context.Context, id *Identity, withContent bool) ([]Proposal, error) {
 	if id.TokenID != 0 {
 		return nil, nil
@@ -147,6 +166,9 @@ func (s *Store) ReleasePromotion(ctx context.Context, id *Identity, pid int64) (
 
 func (s *Store) decidePromotion(ctx context.Context, id *Identity, pid int64, action string) (res *WriteResult, handled bool, err error) {
 	err = pgx.BeginTxFunc(ctx, s.DB, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(tx pgx.Tx) error {
+		if err := lockPromotionChanges(ctx, tx, id.TenantID); err != nil {
+			return err
+		}
 		p, err := scanPromotion(tx.QueryRow(ctx, `SELECT `+promotionFields+` FROM promotion_reviews p WHERE p.tenant_id=$1 AND p.id=$2 FOR UPDATE`, id.TenantID, pid))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil

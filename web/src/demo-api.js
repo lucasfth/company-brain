@@ -282,7 +282,10 @@ export async function decideProposal(id, accept, note) {
     if (owner && accept) fail(403, "denied");
     if (accept && (docs.has(p.path) || docs.get(p.source)?.at(-1)?.rev !== p.sourceRev)) fail(409, "draft is stale");
     p.state = accept ? "accepted" : owner ? "withdrawn" : "rejected";
-    if (accept) addDoc(p.path, "Dreamer", p.content, 0);
+    if (accept) {
+      addDoc(p.path, "Dreamer", p.content, 0);
+      Object.assign(docs.get(p.path)[0], { approved_by: users[currentUser].name, reason: "approved shared draft" });
+    }
     return { status: p.state, path: p.path };
   }
   const p = proposals.get(id);

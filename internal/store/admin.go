@@ -226,6 +226,9 @@ func (s *Store) Purge(ctx context.Context, id *Identity, rawPath, reason string)
 	}
 	var n int
 	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		if err := lockPromotionChanges(ctx, tx, id.TenantID); err != nil {
+			return err
+		}
 		var docID int64
 		err := tx.QueryRow(ctx, `UPDATE documents SET purged_at=now(), title='', search=''::tsvector
 			WHERE tenant_id=$1 AND path=$2 AND purged_at IS NULL RETURNING id`, id.TenantID, path).Scan(&docID)
@@ -250,8 +253,15 @@ func (s *Store) Purge(ctx context.Context, id *Identity, rawPath, reason string)
 				return err
 			}
 		}
+		if _, err := tx.Exec(ctx, `UPDATE promotion_reviews SET draft='', state=CASE WHEN state IN ('private','released') THEN 'withdrawn' ELSE state END
+            WHERE tenant_id=$1 AND (source_id=$2 OR destination=$3)`, id.TenantID, docID, path); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `UPDATE proposals SET content='', reason='', status=CASE WHEN status='open' THEN 'rejected' ELSE status END
-			WHERE tenant_id=$1 AND path=$2`, id.TenantID, path)
+            WHERE tenant_id=$1 AND (path=$2 OR (
+                (reason='dreamer: promoted from ' || $2 OR starts_with(reason,'dreamer: promoted from ' || $2 || ' ('))
+                AND EXISTS (SELECT 1 FROM principals WHERE id=proposer_id AND is_system)
+            ))`, id.TenantID, path)
 		return err
 	})
 	if err == nil {

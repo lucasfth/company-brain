@@ -264,7 +264,9 @@ function SharedDrafts({ drafts, onChange, onOpenSource }) {
     setBusy(true);
     setNotice(null);
     try {
-      await (action === "release" ? releaseProposal(p.id) : decideProposal(p.id, action === "publish", ""));
+      const result = await (action === "release" ? releaseProposal(p.id) : decideProposal(p.id, action === "publish", ""));
+      const expected = action === "release" ? "released" : action === "publish" ? "accepted" : p.can_withdraw ? "withdrawn" : "rejected";
+      if (result.status !== expected) throw new Error("Unexpected review result. Check the draft before retrying.");
       setNotice({ text: { release: "Sent for destination review. Nothing published.", publish: "Draft published.", reject: "Draft closed." }[action] });
     } catch (e) {
       setNotice({ error: true, text: e.status === 409 ? "The source or destination changed. No approval was recorded." : e.message });

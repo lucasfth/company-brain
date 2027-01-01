@@ -88,10 +88,11 @@ func TestDreamer(t *testing.T) {
 	// Personal notes: one worth sharing, one private, one with a secret.
 	write(bob, "personal/bob/deploy.md", "# Deploy\n\nOur deploy process: tag, build, run smoke tests, then flip traffic.")
 	write(bob, "personal/bob/diary.md", "# Diary\n\nTired today.")
+	write(admin, "personal/imported/no-owner.md", "# Process\n\nDo not send this orphan note to the model.")
 	write(bob, "personal/bob/keys.md", "# Keys\n\nprocess for staging: password = hunter2hunter2")
 	write(bob, "personal/bob/skills/deploy.md", "# Deploy skill\n\nOur deploy process: tag, build, run smoke tests, then flip traffic.")
 	// Personal notes must settle for an hour before being judged.
-	_, err = s.DB.Exec(ctx, `UPDATE documents SET updated_at = now() - interval '2 hours' WHERE starts_with(path, 'personal/bob/')`)
+	_, err = s.DB.Exec(ctx, `UPDATE documents SET updated_at = now() - interval '2 hours' WHERE starts_with(path, 'personal/')`)
 	must(err)
 
 	// No LLM yet: dedupe still runs, promotion is reported as off.
@@ -156,8 +157,11 @@ func TestDreamer(t *testing.T) {
 	if len(rep.Proposed) != 1 || !strings.HasPrefix(rep.Proposed[0].To, "company/ops/shared-") || len(rep.Promoted) != 0 || rep.Skipped["secret_like"] != 1 || rep.Skipped["skill"] != 1 {
 		t.Fatalf("promotion run: %+v", rep)
 	}
+	if rep.OpenProposals != 1 {
+		t.Fatalf("pending review count = %d", rep.OpenProposals)
+	}
 	if chat.calls != 2 {
-		t.Fatalf("LLM calls = %d, want 2 (deploy, diary; keys and skills skipped)", chat.calls)
+		t.Fatalf("LLM calls = %d, want 2 (deploy, diary; keys, skills, and unowned notes skipped)", chat.calls)
 	}
 	for _, u := range chat.seen {
 		if strings.Contains(u, "hunter2") {

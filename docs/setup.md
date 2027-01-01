@@ -255,8 +255,10 @@ Dreamer also skips notes with recognizable verdict overrides and notes over
 8,000 Unicode code points rather than judging a prefix. Migration 0007 withdraws pending
 legacy raw-copy proposals without deleting their history. To reconsider one, save a new
 source revision. Already-published copies are not retracted. Stop old Dreamer instances
-before migrating; an old binary still implements the old direct-write behavior. These checks do not detect all private content or embedded instructions;
-keep promotion in review mode and review the whole note before accepting it.
+before migrating; an old binary still implements the old direct-write behavior. These checks
+do not detect all private content or embedded instructions. The owner should check the exact
+draft and destination before release. The destination reviewer should check the released draft
+before publication.
 
 | Variable | Example | |
 |---|---|---|
