@@ -2,17 +2,42 @@ package store
 
 import (
 	"context"
+	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lucasfth/company-brain/internal/acl"
+	"github.com/lucasfth/company-brain/internal/embed"
 )
 
 // TestSearchQualityEval compares production retrieval on synthetic notes. The
 // concept embedder is deliberately deterministic, not a learned model.
 func TestSearchQualityEval(t *testing.T) {
+	runSearchQualityEval(t, &conceptEmbedder{}, len(concepts)+1)
+}
+
+func TestSearchQualityModelEval(t *testing.T) {
+	if os.Getenv("CB_SEARCH_MODEL_EVAL") != "1" {
+		t.Skip("set CB_SEARCH_MODEL_EVAL=1 with the local evaluation server running")
+	}
+	if os.Getenv("CB_TEST_DATABASE_URL") == "" {
+		t.Fatal("set CB_TEST_DATABASE_URL to an empty, disposable database")
+	}
+	client := &embed.Client{
+		URL: "http://127.0.0.1:48763/v1", Model: "Xenova/multilingual-e5-small",
+		QueryPrefix: "query: ", DocPrefix: "passage: ",
+		HTTP: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}},
+	}
+	runSearchQualityEval(t, client, 384)
+}
+
+func runSearchQualityEval(t *testing.T, model Embedder, dim int) {
+	t.Helper()
 	s := testStore(t)
 	ctx := context.Background()
 	must := func(err error) {
@@ -21,7 +46,7 @@ func TestSearchQualityEval(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(s.EnableVectors(ctx, &conceptEmbedder{}, len(concepts)+1))
+	must(s.EnableVectors(ctx, model, dim))
 	tok, err := s.Bootstrap(ctx, "retrieval-eval", "Retrieval Eval", "root", time.Hour)
 	must(err)
 	admin := auth(t, s, tok)
@@ -111,6 +136,14 @@ func TestSearchQualityEval(t *testing.T) {
 		}
 	}
 	for i, result := range results {
+		// A failed hybrid vector leg can silently fall back to keyword. Check
+		// the mode actually executed, including during timed calls.
+		var calls int
+		must(s.DB.QueryRow(ctx, `SELECT count(*) FROM audit
+			WHERE tenant_id=$1 AND action='search' AND detail->>'mode'=$2`, admin.TenantID, modes[i]).Scan(&calls))
+		if want := 2 + len(cases)*(1+rounds); calls != want {
+			t.Fatalf("%s: executed %d searches, want %d", modes[i], calls, want)
+		}
 		slices.Sort(result.timings)
 		p95 := result.timings[(95*len(result.timings)+99)/100-1]
 		t.Logf("%s: MRR@%d=%.3f recall@%d=%.3f p95=%s (%d warm queries)", modes[i], k, result.rr/float64(len(cases)), k, result.recall/float64(len(cases)), p95, len(result.timings))
