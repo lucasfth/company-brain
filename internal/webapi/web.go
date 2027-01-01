@@ -508,9 +508,10 @@ func (a *API) proposals(w http.ResponseWriter, r *http.Request) {
 
 // decideIn is the body of POST /proposals/decide.
 type decideIn struct {
-	ID     int64  `json:"id"`
-	Accept bool   `json:"accept"`
-	Note   string `json:"note"`
+	ID      int64  `json:"id"`
+	Accept  bool   `json:"accept"`
+	Note    string `json:"note"`
+	Release bool   `json:"release"`
 }
 
 // decide accepts, rejects or withdraws a proposal.
@@ -533,7 +534,16 @@ func (a *API) decide(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "id is required"})
 		return
 	}
-	res, err := a.st.Decide(r.Context(), id, in.ID, in.Accept, in.Note)
+	var res *store.WriteResult
+	if in.Release {
+		if in.Accept || in.Note != "" {
+			writeErr(w, store.ErrInvalid)
+			return
+		}
+		res, err = a.st.ReleasePromotion(r.Context(), id, in.ID)
+	} else {
+		res, err = a.st.Decide(r.Context(), id, in.ID, in.Accept, in.Note)
+	}
 	if err != nil {
 		writeErr(w, err)
 		return

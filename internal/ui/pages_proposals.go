@@ -51,12 +51,17 @@ func (u *UI) proposalForm(w http.ResponseWriter, r *http.Request) {
 	pid, cerr := strconv.ParseInt(r.FormValue("proposal_id"), 10, 64)
 	var verr string
 	switch r.FormValue("action") {
-	case "accept", "reject":
+	case "accept", "reject", "release":
 		if cerr != nil {
 			verr = "bad proposal id"
 			break
 		}
-		_, derr := u.st.Decide(r.Context(), id, pid, r.FormValue("action") == "accept", r.FormValue("note"))
+		var derr error
+		if r.FormValue("action") == "release" {
+			_, derr = u.st.ReleasePromotion(r.Context(), id, pid)
+		} else {
+			_, derr = u.st.Decide(r.Context(), id, pid, r.FormValue("action") == "accept", r.FormValue("note"))
+		}
 		if derr != nil {
 			verr = fmt.Sprintf("%s proposal: %v", r.FormValue("action"), derr)
 		}

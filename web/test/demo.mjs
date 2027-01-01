@@ -1,6 +1,7 @@
 // Headless demo test: serves web/dist-demo and clicks through the flows.
 // Needs Playwright: npm i --no-save playwright && npx playwright install chromium
 import { chromium } from "playwright";
+import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 
@@ -11,7 +12,7 @@ const server = createServer((req, res) => {
 });
 await new Promise((r) => server.listen(45140, r));
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CB_TEST_CHROMIUM || undefined });
 const page = await browser.newPage();
 const log = (...a) => console.log(...a);
 const errors = [];
@@ -19,6 +20,31 @@ page.on("pageerror", (e) => errors.push(String(e)));
 
 await page.goto("http://localhost:45140/");
 await page.waitForSelector("[data-demo-banner]");
+const openProposals = () => page.getByText("Proposals", { exact: true }).click();
+const sharedDrafts = page.getByRole("region", { name: "Shared drafts" });
+await openProposals();
+await page.getByText("Edits waiting for review", { exact: true }).waitFor();
+assert.equal(await sharedDrafts.count(), 0, "Admin must not see an unreleased draft");
+await page.selectOption("[data-demo-user]", "jonas");
+await openProposals();
+const draft = sharedDrafts.getByLabel("Exact proposed text");
+await draft.waitFor();
+const exact = await draft.textContent();
+assert.match(exact, /name the next person on call/);
+assert.equal(await sharedDrafts.getByRole("button", { name: "Publish draft" }).count(), 0);
+assert.equal(await sharedDrafts.getByRole("button", { name: "Open my source note" }).count(), 1);
+await sharedDrafts.getByRole("button", { name: "Send for destination review" }).click();
+await sharedDrafts.getByText("Waiting for destination review", { exact: true }).waitFor();
+await page.selectOption("[data-demo-user]", "mira");
+await openProposals();
+await sharedDrafts.getByText("Destination review · ready to publish").waitFor();
+assert.equal(await draft.textContent(), exact);
+assert.equal(await sharedDrafts.getByRole("button", { name: "Open my source note" }).count(), 0);
+assert.equal(await sharedDrafts.getByText("personal/jonas/notes.md", { exact: false }).count(), 0);
+await sharedDrafts.getByRole("button", { name: "Publish draft" }).click();
+await sharedDrafts.getByText("Draft published.").waitFor();
+await draft.waitFor({ state: "detached" });
+log("promotion UI: hidden before release, owner-only release, exact draft published by destination reviewer");
 log("banner:", (await page.textContent("[data-demo-banner]")).trim().slice(0, 80));
 log("no sign-in step (Pocket ID button count, expect 0):", await page.locator("text=Sign in with Pocket ID").count());
 log("app shown, sidebar visible:", await page.locator("[data-page]").first().isVisible());
@@ -27,6 +53,10 @@ const pageList = async () => (await page.locator("[data-page]").allTextContents(
 for (const shut = page.locator("[data-folder][aria-expanded=false]"); await shut.count();) await shut.first().click();
 const miraPages = await pageList();
 log("mira sidebar pages:", miraPages.length);
+await page.locator("[data-page='company/eng/on-call-handoff.md']").click();
+const [publishedTitle, publishedBody] = exact.split("\n\n");
+await page.locator("article").getByRole("heading", { name: publishedTitle.slice(2), exact: true }).waitFor();
+await page.locator("article").getByText(publishedBody, { exact: true }).waitFor();
 
 // open a page from the sidebar
 await page.click("[data-page='company/handbook/onboarding.md']");

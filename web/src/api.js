@@ -52,4 +52,5 @@ export const simulatedActivity = false;
 export const writePage = (path, content, expectedRev, reason) => request("POST", "/page", { path, content, expected_rev: expectedRev, reason });
 export const getProposals = () => request("GET", "/proposals");
 export const decideProposal = (id, accept, note) => request("POST", "/proposals/decide", { id, accept, note });
+export const releaseProposal = (id) => request("POST", "/proposals/decide", { id, release: true });
 export const logout = () => fetch("/auth/logout", { method: "POST", credentials: "same-origin" });

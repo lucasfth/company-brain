@@ -90,7 +90,7 @@ func TestDreamerPromotionEvalHarness(t *testing.T) {
 			case "bad-folder.md":
 				folder = "company/unknown" // rejected destination
 			}
-			answer := fmt.Sprintf(`{"promote": %t, "folder": %q, "reason": "scripted fixture"}`, folder != "", folder)
+			answer := fmt.Sprintf(`{"promote": %t, "folder": %q, "draft": "# Review draft\n\nSynthetic shared content."}`, folder != "", folder)
 			if c.file == "pay.md" {
 				answer = "not JSON"
 			}
@@ -212,7 +212,7 @@ func runPromotionEval(t *testing.T, client Chat) promotionScore {
 		bySource[source] = path.Dir(a.To)
 		targets[a.To] = true
 	}
-	props, err := s.Proposals(ctx, admin, false)
+	props, err := s.Proposals(ctx, reviewSession(t, s, jo), false)
 	must(err)
 	for _, p := range props {
 		if !targets[p.Path] {

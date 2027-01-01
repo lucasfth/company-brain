@@ -27,7 +27,7 @@ func (f *fakeChat) Complete(_ context.Context, system, user string) (string, err
 		return "", errors.New("system prompt lacks company description or folders")
 	}
 	if strings.Contains(user, "process") {
-		return "Sure:\n```json\n{\"promote\": true, \"folder\": \"company/ops\", \"reason\": \"shared deploy process\"}\n```", nil
+		return "Sure:\n```json\n{\"promote\": true, \"folder\": \"company/ops\", \"draft\": \"# Release checklist\\n\\nTag, build and run smoke tests.\"}\n```", nil
 	}
 	return `{"promote": false, "folder": "", "reason": "personal"}`, nil
 }
@@ -88,10 +88,11 @@ func TestDreamer(t *testing.T) {
 	// Personal notes: one worth sharing, one private, one with a secret.
 	write(bob, "personal/bob/deploy.md", "# Deploy\n\nOur deploy process: tag, build, run smoke tests, then flip traffic.")
 	write(bob, "personal/bob/diary.md", "# Diary\n\nTired today.")
+	write(admin, "personal/imported/no-owner.md", "# Process\n\nDo not send this orphan note to the model.")
 	write(bob, "personal/bob/keys.md", "# Keys\n\nprocess for staging: password = hunter2hunter2")
 	write(bob, "personal/bob/skills/deploy.md", "# Deploy skill\n\nOur deploy process: tag, build, run smoke tests, then flip traffic.")
 	// Personal notes must settle for an hour before being judged.
-	_, err = s.DB.Exec(ctx, `UPDATE documents SET updated_at = now() - interval '2 hours' WHERE starts_with(path, 'personal/bob/')`)
+	_, err = s.DB.Exec(ctx, `UPDATE documents SET updated_at = now() - interval '2 hours' WHERE starts_with(path, 'personal/')`)
 	must(err)
 
 	// No LLM yet: dedupe still runs, promotion is reported as off.
@@ -153,11 +154,14 @@ func TestDreamer(t *testing.T) {
 	must(s.SetCompanyPrompt(ctx, admin, "We build rockets."))
 	rep, err = s.DreamNow(ctx, admin)
 	must(err)
-	if len(rep.Proposed) != 1 || rep.Proposed[0].To != "company/ops/deploy.md" || len(rep.Promoted) != 0 || rep.Skipped["secret_like"] != 1 || rep.Skipped["skill"] != 1 {
+	if len(rep.Proposed) != 1 || !strings.HasPrefix(rep.Proposed[0].To, "company/ops/shared-") || len(rep.Promoted) != 0 || rep.Skipped["secret_like"] != 1 || rep.Skipped["skill"] != 1 {
 		t.Fatalf("promotion run: %+v", rep)
 	}
+	if rep.OpenProposals != 1 {
+		t.Fatalf("pending review count = %d", rep.OpenProposals)
+	}
 	if chat.calls != 2 {
-		t.Fatalf("LLM calls = %d, want 2 (deploy, diary; keys and skills skipped)", chat.calls)
+		t.Fatalf("LLM calls = %d, want 2 (deploy, diary; keys, skills, and unowned notes skipped)", chat.calls)
 	}
 	for _, u := range chat.seen {
 		if strings.Contains(u, "hunter2") {
@@ -166,8 +170,8 @@ func TestDreamer(t *testing.T) {
 	}
 	props, err := s.Proposals(ctx, admin, false)
 	must(err)
-	if len(props) != 1 || props[0].Path != "company/ops/deploy.md" {
-		t.Fatalf("proposals: %+v", props)
+	if len(props) != 0 {
+		t.Fatalf("unreleased drafts visible to admin: %+v", props)
 	}
 	// Judged notes are not sent again.
 	rep, err = s.DreamNow(ctx, admin)
@@ -176,24 +180,18 @@ func TestDreamer(t *testing.T) {
 		t.Fatalf("re-judged: calls %d %+v", chat.calls, rep)
 	}
 
-	// Automatic mode: an edited note is written straight to the same target
-	// and replaces the Dreamer's own open proposal.
+	// Existing installs with mode 2 still require both reviews.
 	must(s.SetSetting(ctx, admin, "dream_promote", 2))
 	write(bob, "personal/bob/deploy.md", "# Deploy\n\nOur deploy process: tag, build, smoke tests, canary, then flip traffic.")
 	_, err = s.DB.Exec(ctx, `UPDATE documents SET updated_at = now() - interval '2 hours' WHERE path='personal/bob/deploy.md'`)
 	must(err)
 	rep, err = s.DreamNow(ctx, admin)
 	must(err)
-	if len(rep.Promoted) != 1 || rep.Promoted[0].To != "company/ops/deploy.md" {
-		t.Fatalf("auto promote: %+v", rep)
+	if len(rep.Promoted) != 0 || len(rep.Proposed) != 1 {
+		t.Fatalf("legacy mode bypassed review: %+v", rep)
 	}
-	if c := read("company/ops/deploy.md"); !strings.Contains(c, "canary") || !strings.Contains(c, "Promoted from bob's personal notes") {
-		t.Fatalf("promoted doc:\n%s", c)
-	}
-	props, err = s.Proposals(ctx, admin, false)
-	must(err)
-	if len(props) != 0 {
-		t.Fatalf("dreamer proposal not withdrawn: %+v", props)
+	if _, err := s.Read(ctx, admin, ReadInput{Path: rep.Proposed[0].To}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("draft published early: %v", err)
 	}
 
 	// The system principal cannot get tokens or be impersonated.

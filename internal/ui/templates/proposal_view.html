@@ -2,6 +2,7 @@
 {{template "head" .}}
 {{template "nav" .}}
 <h1>Proposal {{.View.Proposal.ID}}: {{.View.Proposal.Path}}</h1>
+{{if .View.Proposal.Stage}}<p>Shared draft for {{.View.Proposal.Path}}</p>{{if .View.Proposal.SourcePath}}<p>Source: {{.View.Proposal.SourcePath}}</p>{{end}}{{else}}
 <p>Proposed by {{.View.Proposal.Proposer}} on {{.View.Proposal.CreatedAt.Format "2006-01-02 15:04"}}
 against revision {{.View.Proposal.BaseRev}}.</p>
 {{if .View.Proposal.Reason}}<p>Reason: {{.View.Proposal.Reason}}</p>{{end}}
@@ -22,7 +23,7 @@ against revision {{.View.Proposal.BaseRev}}.</p>
 </tbody>
 </table>
 </section>
-{{end}}
+{{end}}{{end}}
 <section class="card">
 <h2>Proposed content</h2>
 <pre class="diff-block">{{.View.Proposal.Content}}</pre>
@@ -32,11 +33,12 @@ against revision {{.View.Proposal.BaseRev}}.</p>
 <form method="post" action="/admin/proposals">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <input type="hidden" name="proposal_id" value="{{.View.Proposal.ID}}">
-<p><label for="decide-note">Decision note (optional)</label>
-<input id="decide-note" name="note" maxlength="500"></p>
+{{if not .View.Proposal.Stage}}<p><label for="decide-note">Decision note (optional)</label>
+<input id="decide-note" name="note" maxlength="500"></p>{{end}}
 <p>
-<button type="submit" name="action" value="accept">Accept</button>
-<button type="submit" name="action" value="reject">Reject</button>
+{{if .View.Proposal.CanRelease}}<button type="submit" name="action" value="release">Send for destination review</button>{{end}}
+{{if or (not .View.Proposal.Stage) .View.Proposal.CanDecide}}<button type="submit" name="action" value="accept">{{if .View.Proposal.Stage}}Publish draft{{else}}Accept{{end}}</button>{{end}}
+{{if or (not .View.Proposal.Stage) .View.Proposal.CanDecide .View.Proposal.CanWithdraw}}<button type="submit" name="action" value="reject">{{if .View.Proposal.CanWithdraw}}Withdraw{{else}}Reject{{end}}</button>{{end}}
 </p>
 </form>
 <p><a href="/admin/proposals">Back to list</a></p>

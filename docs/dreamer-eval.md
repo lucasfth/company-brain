@@ -54,7 +54,10 @@ go test -count=1 -v -run '^TestDreamerPromotionEvalHarness$' ./internal/store
 The harness check uses scripted HTTP responses with known mistakes. Its scores
 verify the evaluator, not any model's quality.
 
-## Guarded eval (15 fixtures)
+## Guarded eval (15 fixtures, historical raw-proposal prompt)
+
+These results predate the prompt that generates standalone drafts. They do not measure
+how well the new prompt sanitizes content; that output still needs owner review.
 
 Using the same pinned Qwen model and MLX runtime below, the guarded eval returned
 100% proposal precision (3/3), 60% recall (3/5), zero false proposals and zero
