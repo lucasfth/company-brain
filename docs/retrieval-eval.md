@@ -33,3 +33,42 @@ The cross-language examples exercise retrieval and fusion, not the quality of
 a learned model. Hybrid matched, but did not beat, vector-only on this fixture.
 These scores and timings do not predict production relevance or latency, and
 do not include a real embedding model's inference cost.
+
+## Local multilingual model
+
+`TestSearchQualityModelEval` repeats the same queries and relevance labels with
+the production OpenAI-compatible embedding client pointed at a local CPU
+adapter. It uses [Xenova/multilingual-e5-small](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78)
+at revision `761b726dd34fb83930e26aab4e9ac3899aa1fa78` (`model_quantized.onnx`),
+with E5's `query: ` and `passage: ` prefixes, masked mean pooling, and L2
+normalization. A check on the search audit records ensures that hybrid calls
+did not silently run keyword-only.
+
+Start the loopback adapter using [uv](https://docs.astral.sh/uv/). The first run
+downloads the pinned public model; it does not send notes to Hugging Face.
+
+```sh
+uv run docs/eval/e5_server.py
+```
+
+In a second terminal, set up the same **disposable** database above and run:
+
+```sh
+CB_SEARCH_MODEL_EVAL=1 go test -count=1 -v -run '^TestSearchQualityModelEval$' ./internal/store
+```
+
+Stop the adapter with Ctrl-C when finished. No hosted inference or API key is
+needed. Regular tests continue to use the concept embedder.
+
+| Mode | MRR@3 | Recall@3 | Warm p95 (one local run) |
+| --- | ---: | ---: | ---: |
+| Keyword | 0.400 | 0.400 | 1.08 ms |
+| Vector-only | 0.900 | 1.000 | 4.52 ms |
+| Hybrid | 0.900 | 1.000 | 7.17 ms |
+
+Measured on the same M4 Pro and loopback pgvector setup, with ONNX Runtime
+1.23.2 using two intra-op CPU threads. The timed search calls include model
+inference where applicable, but not indexing or model startup. Each mode
+passed both sealed-folder controls. Vector-only and hybrid found all labelled
+results in the top three, but hybrid did not improve ranking on this corpus.
+Five short queries and six synthetic notes are not a production benchmark.
